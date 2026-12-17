@@ -32,6 +32,17 @@
   function storageSet(key, val) { try { localStorage.setItem(key, val); return true; } catch (e) { return false; } }
   function storageDel(key) { try { localStorage.removeItem(key); } catch (e) {} }
 
+  const SU_BAAS_BASE = "https://su-baas.benleskey.com";
+  const SU_BAAS_API_URL = SU_BAAS_BASE + "/api.js";
+  const POKER_APP_SLUG = "com.benleskey.www.poker";
+  const POKER_WORKSPACE_NAME = "Poker";
+  const POKER_DATABASE_NAME = "poker-state";
+  const SESSION_KEY = "poker-baas-session-v1";
+  const CREATE_STATE_SQL = "CREATE TABLE IF NOT EXISTS poker_state (id INTEGER PRIMARY KEY CHECK (id = 1), save_json TEXT, career_json TEXT NOT NULL, config_json TEXT NOT NULL, updated_at TEXT NOT NULL)";
+  const LOAD_STATE_SQL = "SELECT save_json, career_json, config_json FROM poker_state WHERE id = 1";
+  const INSERT_STATE_SQL = "INSERT INTO poker_state (id, save_json, career_json, config_json, updated_at) VALUES (1, ?, ?, ?, ?)";
+  const UPDATE_STATE_SQL = "UPDATE poker_state SET save_json = ?, career_json = ?, config_json = ?, updated_at = ? WHERE id = 1";
+
   const TIER_ORDER = ["Strong", "Solid", "Wild", "Weak"];
   const TIER_CLASS = { Strong: "strong", Solid: "solid", Wild: "wild", Weak: "weak" };
   function profileOf(p) { return E.PROFILES[p && p.strategyId] || E.PROFILES.tag; }
@@ -106,6 +117,69 @@
     return raw ? E.deserialize(raw) : null;
   }
 
+  function isExpiredAt(expiresAt) {
+    if (expiresAt == null) return false;
+    let ms;
+    if (typeof expiresAt === "number") ms = expiresAt < 1e12 ? expiresAt * 1000 : expiresAt;
+    else ms = Date.parse(expiresAt);
+    return Number.isFinite(ms) && ms <= Date.now();
+  }
+  function loadStoredSession() {
+    try {
+      const raw = storageGet(SESSION_KEY);
+      if (!raw) return null;
+      const session = JSON.parse(raw);
+      if (!session || typeof session.token !== "string" || !session.token) return null;
+      if (isExpiredAt(session.expiresAt)) { storageDel(SESSION_KEY); return null; }
+      return session;
+    } catch (e) { return null; }
+  }
+  function saveStoredSession(session) {
+    storageSet(SESSION_KEY, JSON.stringify({
+      token: session.token,
+      user: session.user || null,
+      expiresAt: session.expiresAt || null,
+    }));
+  }
+  function clearStoredSession() { storageDel(SESSION_KEY); }
+
+  let baasApiPromise = null;
+  function loadBaasApi() {
+    if (!baasApiPromise) {
+      baasApiPromise = import(SU_BAAS_API_URL).catch((cause) => {
+        baasApiPromise = null;
+        const err = new Error("Could not load the su_baas client from su-baas.benleskey.com.");
+        err.code = "network_error";
+        err.cause = cause;
+        throw err;
+      });
+    }
+    return baasApiPromise;
+  }
+
+  function remoteErrorMessage(err) {
+    if (!err) return "Request to su_baas failed.";
+    if (err.code === "network_error") return "Could not reach su-baas.benleskey.com. Check your connection and that this site's origin is in the su_baas allowed origins.";
+    if (err.code === "app_not_found") return `The su_baas app "${POKER_APP_SLUG}" is not configured yet.`;
+    if (err.code === "forbidden_redirect_uri") return "This page URL is not registered as an SSO redirect URL for the poker app.";
+    if (err.code === "forbidden") return err.message || "The su_baas API rejected the request. Check the allowed origins setting.";
+    if (err.code === "authentication_required") return "Sign in to su_baas again.";
+    if (err.status === 429) return "su_baas is rate limiting requests. Retrying shortly.";
+    return err.message || "Request to su_baas failed.";
+  }
+  function isUnauthorizedError(err) {
+    if (!err) return false;
+    return err.status === 401 || ["authentication_required", "invalid_token", "session_expired", "invalid_session"].includes(err.code);
+  }
+  function isRetryableError(err) {
+    if (!err) return false;
+    if (err.code === "network_error") return true;
+    return err.status === 429 || (typeof err.status === "number" && err.status >= 500);
+  }
+  function isDuplicateRowError(err) {
+    return !!err && err.code === "sql_error" && /unique|constraint/i.test(String(err.message || ""));
+  }
+
   let flowObserver = null;
   const ui = {
     view: "lobby",
@@ -134,8 +208,28 @@
     lastStreetKey: null,
     lastLogId: 0,
     drawerEnter: false,
+    booting: false,
+    accountError: null,
+    localWarned: false,
   };
   if (ui.game) ui.view = "table";
+
+  const auth = {
+    mode: "guest",
+    client: null,
+    token: null,
+    user: null,
+    store: null,
+    hasRow: false,
+    status: "guest",
+    error: null,
+    errorToastShownFor: null,
+    dirty: false,
+    timer: null,
+    inFlight: null,
+    retryTimer: null,
+    retryDelay: 0,
+  };
 
   function scrollToApp(smooth) {
     try {
@@ -143,12 +237,381 @@
       window.scrollTo({ top: Math.max(0, top), behavior: smooth === false ? "auto" : "smooth" });
     } catch (e) {}
   }
-  function saveDraft() { ui.draft = E.normalizeConfig(ui.draft); storageSet(E.CONFIG_KEY, JSON.stringify(ui.draft)); }
-  function saveCareer() { storageSet(E.CAREER_KEY, JSON.stringify(ui.career)); }
+  function saveDraft() {
+    ui.draft = E.normalizeConfig(ui.draft);
+    if (auth.mode === "remote") scheduleRemoteSave();
+    else storageSet(E.CONFIG_KEY, JSON.stringify(ui.draft));
+  }
+  function saveCareer() {
+    if (auth.mode === "remote") scheduleRemoteSave();
+    else storageSet(E.CAREER_KEY, JSON.stringify(ui.career));
+  }
   function saveGame() {
+    if (ui.game) ui.game.updatedAt = Date.now();
+    if (auth.mode === "remote") { scheduleRemoteSave(); return; }
     if (!ui.game) { storageDel(E.SAVE_KEY); return; }
-    ui.game.updatedAt = Date.now();
     storageSet(E.SAVE_KEY, E.serialize(ui.game));
+  }
+  function persistGuestState() {
+    if (ui.game) {
+      ui.game.updatedAt = Date.now();
+      storageSet(E.SAVE_KEY, E.serialize(ui.game));
+    } else {
+      storageDel(E.SAVE_KEY);
+    }
+    storageSet(E.CAREER_KEY, JSON.stringify(ui.career));
+    storageSet(E.CONFIG_KEY, JSON.stringify(ui.draft));
+  }
+
+  function currentStateParams() {
+    return [
+      ui.game ? E.serialize(ui.game) : null,
+      JSON.stringify(ui.career),
+      JSON.stringify(ui.draft),
+      new Date().toISOString(),
+    ];
+  }
+  function refreshAccountModalIfOpen() {
+    if (ui.modal === "account") renderModal();
+  }
+  function scheduleRemoteSave(delay) {
+    if (auth.mode !== "remote" || !auth.client || !auth.store) return;
+    auth.dirty = true;
+    if (auth.status !== "saving") {
+      auth.status = "saving";
+      refreshAccountModalIfOpen();
+    }
+    if (auth.timer) clearTimeout(auth.timer);
+    if (auth.retryTimer) { clearTimeout(auth.retryTimer); auth.retryTimer = null; }
+    auth.timer = setTimeout(() => {
+      auth.timer = null;
+      void flushRemoteSave();
+    }, delay == null ? 300 : delay);
+  }
+  async function flushRemoteSave() {
+    if (auth.mode !== "remote" || !auth.client || !auth.store) return false;
+    if (auth.timer) { clearTimeout(auth.timer); auth.timer = null; }
+    if (auth.retryTimer) { clearTimeout(auth.retryTimer); auth.retryTimer = null; }
+    if (auth.inFlight) {
+      auth.dirty = true;
+      return auth.inFlight;
+    }
+    auth.dirty = false;
+    auth.status = "saving";
+    refreshAccountModalIfOpen();
+    const run = (async () => {
+      let ok = false;
+      try {
+        try {
+          await auth.client.query(
+            auth.store.workspaceId, auth.store.databaseId,
+            auth.hasRow ? UPDATE_STATE_SQL : INSERT_STATE_SQL,
+            currentStateParams(),
+          );
+        } catch (err) {
+          if (auth.hasRow || !isDuplicateRowError(err)) throw err;
+          await auth.client.query(auth.store.workspaceId, auth.store.databaseId, UPDATE_STATE_SQL, currentStateParams());
+        }
+        auth.hasRow = true;
+        auth.status = "saved";
+        auth.error = null;
+        auth.errorToastShownFor = null;
+        auth.retryDelay = 0;
+        ok = true;
+      } catch (err) {
+        if (isUnauthorizedError(err)) {
+          handleSessionExpired();
+          return false;
+        }
+        auth.error = err;
+        auth.status = "error";
+        if (isRetryableError(err)) {
+          auth.dirty = true;
+          auth.retryDelay = Math.min(30000, auth.retryDelay ? auth.retryDelay * 2 : 2000);
+          auth.retryTimer = setTimeout(() => {
+            auth.retryTimer = null;
+            if (auth.mode === "remote" && auth.dirty) void flushRemoteSave();
+          }, auth.retryDelay);
+        }
+        const message = remoteErrorMessage(err);
+        if (auth.errorToastShownFor !== message) {
+          auth.errorToastShownFor = message;
+          toast("Couldn't save to su_baas: " + message);
+        }
+      } finally {
+        auth.inFlight = null;
+        refreshAccountModalIfOpen();
+      }
+      if (ok && auth.dirty && auth.mode === "remote") return flushRemoteSave();
+      return ok;
+    })();
+    auth.inFlight = run;
+    return run;
+  }
+  function flushRemoteSaveOnPageHide() {
+    if (auth.mode !== "remote" || !auth.client || !auth.store) return;
+    if (!auth.dirty && !auth.timer && !auth.inFlight) return;
+    if (auth.timer) { clearTimeout(auth.timer); auth.timer = null; }
+    const sql = auth.hasRow ? UPDATE_STATE_SQL : INSERT_STATE_SQL;
+    const params = currentStateParams();
+    const url = `${SU_BAAS_BASE}/api/workspaces/${encodeURIComponent(auth.store.workspaceId)}/databases/${encodeURIComponent(auth.store.databaseId)}/query`;
+    try {
+      const body = JSON.stringify({ sql, params });
+      if (body.length <= 60000) {
+        fetch(url, {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.token}` },
+          body,
+        }).catch(() => {});
+        auth.dirty = false;
+        return;
+      }
+    } catch (e) {}
+    void flushRemoteSave();
+  }
+  function resetAuthToGuest() {
+    if (auth.timer) { clearTimeout(auth.timer); auth.timer = null; }
+    if (auth.retryTimer) { clearTimeout(auth.retryTimer); auth.retryTimer = null; }
+    auth.mode = "guest";
+    auth.client = null;
+    auth.token = null;
+    auth.user = null;
+    auth.store = null;
+    auth.hasRow = false;
+    auth.status = "guest";
+    auth.error = null;
+    auth.errorToastShownFor = null;
+    auth.dirty = false;
+    auth.inFlight = null;
+    auth.retryDelay = 0;
+  }
+  function handleSessionExpired() {
+    clearStoredSession();
+    resetAuthToGuest();
+    persistGuestState();
+    ui.accountError = "Your su_baas session expired. You're now playing locally, so progress saves only in this browser until you sign in again.";
+    toast("su_baas session expired. Progress is now saved only in this browser.");
+    render();
+  }
+
+  function rowsToObjects(result) {
+    const columns = Array.isArray(result && result.columns) ? result.columns : [];
+    const rows = Array.isArray(result && result.rows) ? result.rows : [];
+    return rows.map((row) => {
+      const obj = {};
+      columns.forEach((col, i) => { obj[col] = row[i]; });
+      return obj;
+    });
+  }
+  async function ensurePokerStore(client) {
+    const app = await client.getApp(POKER_APP_SLUG);
+    const workspaces = Array.isArray(app && app.workspaces) ? app.workspaces : [];
+    const owned = workspaces.filter((ws) => ws && ws.id && (!ws.role || ws.role === "owner"));
+    owned.sort((a, b) => Number(b.name === POKER_WORKSPACE_NAME) - Number(a.name === POKER_WORKSPACE_NAME));
+    let pokerWorkspace = null;
+    for (const ws of owned) {
+      const detail = await client.getWorkspace(ws.id);
+      if (detail && detail.role && detail.role !== "owner") continue;
+      if (!pokerWorkspace && (ws.name === POKER_WORKSPACE_NAME || (detail && detail.name === POKER_WORKSPACE_NAME))) pokerWorkspace = detail;
+      const databases = Array.isArray(detail && detail.databases) ? detail.databases : [];
+      const database = databases.find((db) => db && db.name === POKER_DATABASE_NAME);
+      if (database && database.id) return { workspaceId: detail.id || ws.id, databaseId: database.id };
+    }
+    if (!pokerWorkspace) {
+      const created = await client.createWorkspace(POKER_APP_SLUG, POKER_WORKSPACE_NAME);
+      const createdId = created && created.id;
+      if (!createdId) throw Object.assign(new Error("su_baas did not return the new workspace id."), { code: "bad_response" });
+      pokerWorkspace = await client.getWorkspace(createdId);
+    }
+    const workspaceId = pokerWorkspace.id || (pokerWorkspace.workspace && pokerWorkspace.workspace.id);
+    if (!workspaceId) throw Object.assign(new Error("su_baas did not return the poker workspace id."), { code: "bad_response" });
+    const database = await client.createDatabase(workspaceId, POKER_DATABASE_NAME);
+    const databaseId = database && (database.id || (database.database && database.database.id));
+    if (!databaseId) throw Object.assign(new Error("su_baas did not return the new database id."), { code: "bad_response" });
+    return { workspaceId, databaseId };
+  }
+  async function loadRemoteState(client, store) {
+    await client.query(store.workspaceId, store.databaseId, CREATE_STATE_SQL, []);
+    const result = await client.query(store.workspaceId, store.databaseId, LOAD_STATE_SQL, []);
+    const row = rowsToObjects(result)[0];
+    if (!row) return { hasRow: false };
+    let career = null, config = null, game = null;
+    if (typeof row.career_json === "string" && row.career_json) {
+      try { const parsed = JSON.parse(row.career_json); if (parsed && typeof parsed === "object") career = parsed; } catch (e) {}
+    }
+    if (typeof row.config_json === "string" && row.config_json) {
+      try { const parsed = JSON.parse(row.config_json); if (parsed && typeof parsed === "object") config = parsed; } catch (e) {}
+    }
+    if (typeof row.save_json === "string" && row.save_json) game = E.deserialize(row.save_json);
+    return { hasRow: true, career, config, game };
+  }
+  function applyRemoteState(loaded) {
+    ui.career = loaded.career ? Object.assign(freshCareer(), loaded.career) : freshCareer();
+    if (!ui.career.byStyle || typeof ui.career.byStyle !== "object") ui.career.byStyle = {};
+    ui.draft = E.normalizeConfig(loaded.config || clone(E.DEFAULT_CONFIG));
+    ui.game = loaded.game || null;
+  }
+  function resetGameViewTracking() {
+    ui.dealtSeen = { hand: null, cards: new Set() };
+    ui.animHand = null;
+    ui.badgeSeen.clear();
+    ui.speechSeen.clear();
+    ui.betSeen.clear();
+    ui.fxSeen.clear();
+    ui.payoutSeen.clear();
+    ui.liveAction = null;
+    ui.suppressAnimOnce = !!ui.game;
+    ui.lastPanelKey = null;
+    ui.prevBets = [];
+    ui.renderedBets = [];
+    ui.lastPotKey = null;
+    ui.lastStreetKey = null;
+    ui.lastLogId = ui.game ? (ui.game.logSeq || 0) : 0;
+    ui.drawerEnter = false;
+    ui.sideTab = "log";
+    ui.sideDrawer = false;
+    ui.modal = null;
+  }
+  function prepareBootedGame() {
+    if (ui.game && ui.game.phase === "settled") updateCareerIfSettled();
+  }
+  function renderBootScreen(message) {
+    if (TOPBAR) TOPBAR.innerHTML = `<div class="pk-topbar">${brandHTML()}</div>`;
+    if (VIEW) VIEW.innerHTML = `<div class="pk-boot"><div class="pk-boot-card"><div class="pk-brand-mark" aria-hidden="true">♠</div><h2>Poker</h2><p>${esc(message)}</p></div></div>`;
+    if (MODAL_ROOT) MODAL_ROOT.innerHTML = "";
+  }
+  function cleanSsoParams() {
+    try {
+      const url = new URL(window.location.href);
+      let changed = false;
+      for (const key of ["code", "state", "error", "error_description"]) {
+        if (url.searchParams.has(key)) { url.searchParams.delete(key); changed = true; }
+      }
+      if (changed) window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch (e) {}
+  }
+  async function beginSignIn() {
+    ui.accountError = null;
+    refreshAccountModalIfOpen();
+    try {
+      const api = await loadBaasApi();
+      const client = api.createClient({ baseUrl: SU_BAAS_BASE });
+      const redirectUri = window.location.href.split(/[?#]/)[0];
+      await client.startSsoLogin({ app: POKER_APP_SLUG, redirectUri });
+    } catch (err) {
+      ui.accountError = remoteErrorMessage(err);
+      refreshAccountModalIfOpen();
+      toast(ui.accountError);
+    }
+  }
+  async function signOut() {
+    if (auth.mode !== "remote") { ui.modal = null; render(); return; }
+    clearFlowTimer();
+    const client = auth.client;
+    try { await flushRemoteSave(); } catch (e) {}
+    if (auth.mode !== "remote") return;
+    try { if (client) await client.logout(); } catch (e) {}
+    clearStoredSession();
+    resetAuthToGuest();
+    ui.accountError = null;
+    ui.draft = loadDraft();
+    ui.career = loadCareer();
+    ui.game = loadSavedGame();
+    ui.view = ui.game ? "table" : "lobby";
+    resetGameViewTracking();
+    prepareBootedGame();
+    render();
+    toast("Signed out. Playing locally — progress saves only in this browser.");
+  }
+  function finishGuestBoot(opts) {
+    opts = opts || {};
+    ui.booting = false;
+    resetAuthToGuest();
+    ui.accountError = opts.accountError || null;
+    ui.view = ui.game ? "table" : "lobby";
+    resetGameViewTracking();
+    if (opts.openAccount) ui.modal = "account";
+    prepareBootedGame();
+    render();
+    if (opts.accountError) toast(opts.accountError);
+  }
+  async function initializeApp() {
+    const params = new URLSearchParams(window.location.search);
+    const ssoReturn = params.has("code") || params.has("state") || params.has("error");
+    const stored = loadStoredSession();
+    if (!ssoReturn && !stored) {
+      finishGuestBoot({});
+      return;
+    }
+    ui.booting = true;
+    renderBootScreen(ssoReturn ? "Signing in to su_baas…" : "Loading your su_baas game…");
+    let token = stored && stored.token ? stored.token : null;
+    let accountError = null;
+    let openAccount = false;
+    try {
+      const api = await loadBaasApi();
+      const client = api.createClient({ baseUrl: SU_BAAS_BASE });
+      if (ssoReturn) {
+        let sso = null;
+        try {
+          sso = await client.completeSsoLogin();
+        } catch (err) {
+          accountError = remoteErrorMessage(err);
+          openAccount = true;
+        } finally {
+          cleanSsoParams();
+        }
+        if (sso && sso.token) {
+          token = sso.token;
+          saveStoredSession({ token: sso.token, user: sso.user, expiresAt: sso.expiresAt });
+        }
+      }
+      if (!token) {
+        finishGuestBoot({ accountError, openAccount });
+        return;
+      }
+      client.setToken(token);
+      let session;
+      try {
+        session = await client.me();
+      } catch (err) {
+        if (isUnauthorizedError(err)) {
+          clearStoredSession();
+          finishGuestBoot({ accountError, openAccount });
+          return;
+        }
+        throw err;
+      }
+      saveStoredSession({ token, user: session.user, expiresAt: session.expiresAt });
+      const store = await ensurePokerStore(client);
+      const loaded = await loadRemoteState(client, store);
+      if (loaded.hasRow) {
+        applyRemoteState(loaded);
+      } else {
+        ui.draft = E.normalizeConfig(clone(E.DEFAULT_CONFIG));
+        ui.career = freshCareer();
+        ui.game = null;
+      }
+      resetAuthToGuest();
+      auth.mode = "remote";
+      auth.client = client;
+      auth.token = token;
+      auth.user = session.user || null;
+      auth.store = store;
+      auth.hasRow = loaded.hasRow;
+      auth.status = "saved";
+      ui.accountError = null;
+      ui.view = ui.game ? "table" : "lobby";
+      resetGameViewTracking();
+      ui.booting = false;
+      if (!loaded.hasRow) scheduleRemoteSave(0);
+      prepareBootedGame();
+      render();
+    } catch (err) {
+      if (isUnauthorizedError(err)) clearStoredSession();
+      finishGuestBoot({ accountError: accountError || remoteErrorMessage(err), openAccount: true });
+    }
   }
 
   // ---------- sound ----------
@@ -298,20 +761,29 @@
       <div class="pk-brand-text"><span class="pk-brand-name">Poker</span></div>
     </div>`;
   }
+  function accountButtonHTML() {
+    if (auth.mode === "remote" && auth.user) {
+      const name = auth.user.username || "Account";
+      return `<button class="pk-btn pk-btn--ghost pk-account-btn" data-action="open-account" aria-label="su_baas account: ${esc(name)}" title="Signed in to su_baas as ${esc(name)}"><span aria-hidden="true">👤</span><span class="pk-btn-label">${esc(name)}</span></button>`;
+    }
+    return `<button class="pk-btn pk-btn--ghost pk-account-btn" data-action="open-account" aria-label="Sign in with su_baas (playing locally; progress saves only in this browser)" title="Playing locally — progress saves only in this browser. Sign in with su_baas to save to your account."><span aria-hidden="true">👤</span><span class="pk-btn-label">Sign in</span></button>`;
+  }
   function renderTopbar() {
+    if (ui.booting) return;
     let actions = "";
+    const accountBtn = accountButtonHTML();
     if (ui.view === "lobby") {
-      actions = `<button class="pk-btn pk-btn--ghost" data-action="open-help" aria-label="How to play" title="How to play"><span aria-hidden="true">?</span><span class="pk-btn-label">How to play</span></button>`;
+      actions = `<button class="pk-btn pk-btn--ghost" data-action="open-help" aria-label="How to play" title="How to play"><span aria-hidden="true">?</span><span class="pk-btn-label">How to play</span></button>${accountBtn}`;
     } else if (ui.game) {
       const sound = !!ui.game.config.sound;
       if (ui.game.phase === "gameover") {
-        actions = `<button class="pk-btn pk-btn--gold" data-action="new-setup">New game</button>`;
+        actions = `<button class="pk-btn pk-btn--gold" data-action="new-setup">New game</button>${accountBtn}`;
       } else {
         actions = `
           <button class="pk-btn pk-btn--ghost pk-icon-btn" data-action="toggle-sound" aria-label="${sound ? "Mute sound" : "Enable sound"}" title="${sound ? "Mute sound" : "Enable sound"}">${sound ? "🔊" : "🔇"}</button>
           <button class="pk-btn pk-btn--ghost pk-info-btn" data-action="open-side" aria-label="Table info: action log, stats, and hand history" title="Table info: log, stats, and hand history"><span aria-hidden="true">☰</span><span class="pk-btn-label">Info</span></button>
           <button class="pk-btn pk-btn--ghost" data-action="open-settings" aria-label="Table settings" title="Table settings"><span aria-hidden="true">⚙</span><span class="pk-btn-label">Settings</span></button>
-          <button class="pk-btn pk-btn--ghost" data-action="open-leave" aria-label="Leave game and start a new setup" title="Leave game and start a new setup"><span aria-hidden="true">✕</span><span class="pk-btn-label">New game</span></button>`;
+          <button class="pk-btn pk-btn--ghost" data-action="open-leave" aria-label="Leave game and start a new setup" title="Leave game and start a new setup"><span aria-hidden="true">✕</span><span class="pk-btn-label">New game</span></button>${accountBtn}`;
       }
     }
     const themeSelect = document.getElementById("light-selector");
@@ -592,14 +1064,23 @@
     const d = cfg;
     const visibilitySummary = d.strategyVisibility === "always" ? "Styles visible" : d.strategyVisibility === "showdown" ? "Styles at showdown" : "Styles hidden";
     const optionsSummary = `${E.DIFFICULTIES[d.difficulty].name} AI · ${visibilitySummary} · ${d.speed <= 0 ? "Instant" : d.speed.toFixed(1) + "s"}`;
+    const saveNote = auth.mode === "remote" && auth.user
+      ? "Your game and career stats save to your su_baas account."
+      : "Your game saves in this browser. Sign in with su_baas to keep it in your account.";
+    const localBanner = auth.mode === "remote" ? "" : `<div class="pk-local-banner" role="note">
+        <span><strong>Playing locally.</strong> Progress stays in this browser only and won't appear on other devices. If you sign in again, your su_baas account's state is loaded instead — local progress is not saved to it.</span>
+        <button type="button" class="pk-btn pk-btn--sm" data-action="open-account">Sign in</button>
+      </div>`;
     VIEW.innerHTML = `<div class="pk-lobby">
       <section class="pk-hero">
         <div class="pk-hero-copy">
           <div class="pk-eyebrow">♠ Texas Hold'em · Solo vs AI</div>
           <h2>Take a seat.</h2>
-          <p>Pick a table, choose each opponent's style, and outplay them hand after hand. Your game saves in this browser.</p>
+          <p>Pick a table, choose each opponent's style, and outplay them hand after hand. ${esc(saveNote)}</p>
         </div>
       </section>
+
+      ${localBanner}
 
       <div class="pk-preset-row">
         <span class="pk-preset-label">Quick presets</span>
@@ -745,6 +1226,10 @@
     const cfg = sameConfig ? E.normalizeConfig(rawConfig) : E.normalizeConfig(ui.draft);
     ui.draft = clone(cfg);
     saveDraft();
+    if (auth.mode !== "remote" && !ui.localWarned) {
+      ui.localWarned = true;
+      toast("Playing locally — progress saves only in this browser and won't sync to other devices.");
+    }
     const game = E.createGame(cfg);
     ui.game = game;
     ui.view = "table";
@@ -1843,7 +2328,7 @@
       <div class="pk-side-section-title">Career</div>
       <div class="pk-stats-head"><span>You</span><span>Hands</span><span>Won</span><span>Best pot</span></div>
       <div class="pk-stats-row is-human"><span class="pk-stats-player"><span class="pk-stats-avatar" aria-hidden="true">♠</span><span class="pk-stats-name">Lifetime</span></span><span>${c.hands}</span><span>${c.handsWon}</span><span>${fmt(c.biggestPot)}</span></div>
-      <div class="pk-side-section-title">Stats are saved automatically in this browser.</div>
+      <div class="pk-side-section-title">${auth.mode === "remote" ? "Stats are saved automatically to your su_baas account." : "Stats are saved locally in this browser only."}</div>
     </div>`;
   }
   function renderHistoryHTML(game) {
@@ -2312,6 +2797,49 @@
       </div>
     </div>`;
   }
+  function saveStatusText() {
+    if (auth.status === "saving") return "Saving to su_baas…";
+    if (auth.status === "error") return "Couldn't save to su_baas yet.";
+    if (auth.status === "saved") return "Saved to su_baas.";
+    return "Connected to su_baas.";
+  }
+  function renderAccountModal() {
+    if (auth.mode === "remote" && auth.user) {
+      const username = auth.user.username || "Account";
+      return `<div class="pk-modal-backdrop" data-action="backdrop-click">
+        <div class="pk-modal pk-modal--narrow" role="dialog" aria-modal="true" aria-label="su_baas account">
+          ${modalHead("su_baas account", "Your game, table setup, and career stats are stored through su-baas.benleskey.com.")}
+          <div class="pk-account-row">
+            <span class="pk-account-avatar" aria-hidden="true">👤</span>
+            <div><strong>${esc(username)}</strong><span>Signed in with su_baas</span></div>
+          </div>
+          <p id="pk-account-save-status" class="pk-account-status${auth.status === "error" ? " is-error" : ""}">${esc(saveStatusText())}</p>
+          ${auth.error ? `<p class="pk-field-note">${esc(remoteErrorMessage(auth.error))}</p>` : ""}
+          <p class="pk-field-note">Signing out returns to local guest play, which is saved only in this browser.</p>
+          <div class="pk-modal-actions">
+            ${auth.error ? `<button type="button" class="pk-btn" data-action="retry-save">Retry save</button>` : ""}
+            <button type="button" class="pk-btn" data-action="close-modal">Close</button>
+            <button type="button" class="pk-btn pk-btn--danger" data-action="sign-out">Sign out</button>
+          </div>
+        </div>
+      </div>`;
+    }
+    return `<div class="pk-modal-backdrop" data-action="backdrop-click">
+      <div class="pk-modal pk-modal--narrow" role="dialog" aria-modal="true" aria-label="Sign in to su_baas">
+        ${modalHead("Sign in to su_baas", "Save your poker progress to your su_baas account.")}
+        ${ui.accountError ? `<p class="pk-account-error" role="alert">${esc(ui.accountError)}</p>` : ""}
+        <div class="pk-local-warning" role="note"><strong>Playing locally.</strong> Your game, table setup, and career stats are saved only in this browser. They won't be available on another device, and signing in later loads your su_baas account state instead of this local progress.</div>
+        <div class="pk-help-section">
+          <p>Signing in uses the hosted su_baas login page; poker never sees your password.</p>
+          <p>Signed-in progress is stored in a SQLite database through su-baas.benleskey.com.</p>
+        </div>
+        <div class="pk-modal-actions">
+          <button type="button" class="pk-btn" data-action="close-modal">Keep playing locally</button>
+          <button type="button" class="pk-btn pk-btn--gold" data-action="sign-in">Sign in with su_baas</button>
+        </div>
+      </div>
+    </div>`;
+  }
   function renderSideDrawerHTML() {
     if (!ui.game) return "";
     const enter = ui.drawerEnter ? " pk-drawer-enter" : "";
@@ -2331,6 +2859,7 @@
     if (ui.modal === "settings") html = renderSettingsModal();
     else if (ui.modal === "help") html = renderHelpModal();
     else if (ui.modal === "leave") html = renderConfirmModal();
+    else if (ui.modal === "account") html = renderAccountModal();
     else if (ui.sideDrawer && ui.view === "table" && ui.game) html = renderSideDrawerHTML();
     MODAL_ROOT.innerHTML = html;
     ui.drawerEnter = false;
@@ -2427,6 +2956,7 @@
   }
 
   function onRootClick(e) {
+    if (ui.booting) return;
     const el = e.target.closest("[data-action]");
     if (!el) return;
     const action = el.dataset.action;
@@ -2443,11 +2973,17 @@
       case "open-help": openModal("help"); break;
       case "open-settings": openModal("settings"); break;
       case "open-leave": openModal("leave"); break;
+      case "open-account": openModal("account"); break;
+      case "sign-in": void beginSignIn(); break;
+      case "sign-out": void signOut(); break;
+      case "retry-save":
+        if (auth.mode === "remote") { auth.status = "saving"; refreshAccountModalIfOpen(); void flushRemoteSave(); }
+        break;
       case "close-modal": closeModal(); break;
       case "open-side": openSideDrawer(); break;
       case "close-side": closeSideDrawer(); break;
       case "confirm-abandon":
-        ui.modal = null; ui.sideDrawer = false; ui.game = null; ui.view = "lobby"; storageDel(E.SAVE_KEY); render(); toast("Table closed."); break;
+        ui.modal = null; ui.sideDrawer = false; ui.game = null; ui.view = "lobby"; saveGame(); render(); toast("Table closed."); break;
       case "toggle-sound": {
         const g = ui.game; if (!g) break;
         g.config.sound = !g.config.sound;
@@ -2540,7 +3076,7 @@
         break;
       case "new-setup":
         if (ui.game) { ui.draft = E.normalizeConfig(clone(ui.game.config)); saveDraft(); }
-        ui.game = null; ui.view = "lobby"; ui.modal = null; ui.sideDrawer = false; storageDel(E.SAVE_KEY); render();
+        ui.game = null; ui.view = "lobby"; ui.modal = null; ui.sideDrawer = false; saveGame(); render();
         break;
       default: break;
     }
@@ -2649,6 +3185,7 @@
   }
 
   function onKeydown(e) {
+    if (ui.booting) return;
     if (e.key === "Escape" && ui.modal) { e.preventDefault(); closeModal(); return; }
     if (e.key === "Escape" && ui.sideDrawer) { e.preventDefault(); closeSideDrawer(); return; }
     const tag = (e.target && e.target.tagName) || "";
@@ -2675,6 +3212,7 @@
   root.addEventListener("change", onRootChange);
   document.addEventListener("keydown", onKeydown);
   window.addEventListener("pagechromechange", () => {
+    if (ui.booting) return;
     renderTopbar();
     if (ui.view === "table" && ui.game && ui.game.phase !== "gameover") {
       requestAnimationFrame(() => {
@@ -2695,8 +3233,12 @@
       drawFlowOverlay(ui.game);
     }
   });
-  if (ui.game) ui.lastLogId = ui.game.logSeq || 0;
-  if (ui.game && ui.game.phase === "settled") updateCareerIfSettled();
-  if (ui.game) ui.suppressAnimOnce = true;
-  render();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && auth.mode === "remote" && (auth.dirty || auth.timer)) void flushRemoteSave();
+  });
+  window.addEventListener("pagehide", flushRemoteSaveOnPageHide);
+  window.addEventListener("online", () => {
+    if (auth.mode === "remote" && auth.error) void flushRemoteSave();
+  });
+  void initializeApp();
 })();
