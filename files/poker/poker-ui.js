@@ -186,6 +186,8 @@
     sideTab: "log",
     sideDrawer: false,
     modal: null,
+    presetRoll: null,
+    lobbyRevealStyles: false,
     draft: loadDraft(),
     game: loadSavedGame(),
     career: loadCareer(),
@@ -239,6 +241,11 @@
   }
   function saveDraft() {
     ui.draft = E.normalizeConfig(ui.draft);
+    if (ui.presetRoll) {
+      ui.presetRoll = null;
+      const note = document.getElementById("pk-preset-note");
+      if (note) note.innerHTML = presetRollNote();
+    }
     if (auth.mode === "remote") scheduleRemoteSave();
     else storageSet(E.CONFIG_KEY, JSON.stringify(ui.draft));
   }
@@ -843,107 +850,188 @@
   // ---------- lobby ----------
   const PRESETS = {
     friday: {
-      name: "Friday Night", mode: "tournament", opponentCount: 4, startingStack: 1000, sb: 5, bb: 10, ante: 0, blindIncreaseEvery: 8,
-      difficulty: "sharp", strategyVisibility: "always", speed: 0.8,
-      players: [
-        { name: "Maya Chen", emoji: "🦊", strategyId: "tag" },
-        { name: "Big Tony", emoji: "🐻", strategyId: "bully" },
-        { name: "Vera Volkov", emoji: "🦈", strategyId: "shark" },
-        { name: "Nana Pearl", emoji: "🐼", strategyId: "station" },
-        { name: "Remy Laurent", emoji: "🐙", strategyId: "maniac" },
+      name: "Friday Night",
+      sub: "5p tournament · mixed crew",
+      description: "Friendly 5-player tournament with a mixed lineup of styles, medium stacks, and small blinds.",
+      mode: "tournament", opponentCount: 4,
+      lineupGroups: [
+        ["tag", "lag", "shark", "professor", "gto", "illusionist"],
+        ["trapper", "bully", "textbook", "sheriff"],
+        ["rock", "station", "tourist", "bluffer"],
+        ["maniac", "fish", "gambler", "wildcard"],
       ],
+      stacks: [1000, 1500], blinds: [[5, 10]], antes: [0, 0, 2], blindIncrease: [6, 8, 10],
+      difficulty: ["sharp"], visibility: ["always"], speeds: [0.8],
     },
     cash: {
-      name: "Low-Stakes Cash", mode: "cash", opponentCount: 3, startingStack: 1000, sb: 2, bb: 5, ante: 0, blindIncreaseEvery: 0,
-      difficulty: "casual", strategyVisibility: "always", speed: 0.8, autoRebuy: true,
-      players: [
-        { name: "Nana Pearl", emoji: "🐼", strategyId: "station" },
-        { name: "Old Man Jenkins", emoji: "🐢", strategyId: "rock" },
-        { name: "Remy Laurent", emoji: "🐙", strategyId: "fish" },
-        { name: "Maya Chen", emoji: "🦊", strategyId: "tag" },
+      name: "Low-Stakes Cash",
+      sub: "Cash · casual lineup",
+      description: "Relaxed 4-player auto-rebuy cash game with casual AI, small blinds, and a soft lineup.",
+      mode: "cash", opponentCount: 3, autoRebuy: true,
+      lineupGroups: [
+        ["station", "rock", "tourist"],
+        ["bluffer", "fish", "wildcard"],
+        ["textbook", "trapper", "sheriff", "bully"],
       ],
+      stacks: [500, 1000], blinds: [[2, 5], [5, 10]], antes: [0, 1], blindIncrease: [0],
+      difficulty: ["rookie", "casual"], visibility: ["always"], speeds: [0.8],
     },
     highroller: {
-      name: "High Roller", mode: "tournament", opponentCount: 5, startingStack: 5000, sb: 25, bb: 50, ante: 0, blindIncreaseEvery: 10,
-      difficulty: "shark", strategyVisibility: "hidden", speed: 1.4,
-      players: [
-        { name: "Vera Volkov", emoji: "🦈", strategyId: "shark" },
-        { name: "Maya Chen", emoji: "🦊", strategyId: "tag" },
-        { name: "Jules Okafor", emoji: "🦁", strategyId: "lag" },
-        { name: "Sofia Reyes", emoji: "🦉", strategyId: "professor" },
-        { name: "Old Man Jenkins", emoji: "🐢", strategyId: "trapper" },
+      name: "High Roller",
+      sub: "6p tournament · elite lineup",
+      description: "6-player tournament against elite AI with deep stacks, high blinds, and hidden styles.",
+      mode: "tournament", opponentCount: 5,
+      lineupGroups: [
+        ["shark", "gto"],
+        ["tag", "professor"],
+        ["lag", "illusionist"],
+        ["trapper", "sheriff"],
+        ["bully", "textbook"],
       ],
+      stacks: [5000, 7500], blinds: [[25, 50], [50, 100]], antes: [0, 25], blindIncrease: [8, 10, 12],
+      difficulty: ["shark", "legend"], visibility: ["hidden"], speeds: [0.8, 1.4],
     },
     chaos: {
-      name: "Chaos Night", mode: "cash", opponentCount: 5, startingStack: 2000, sb: 10, bb: 20, ante: 5, blindIncreaseEvery: 0,
-      difficulty: "casual", strategyVisibility: "hidden", speed: 0.4, autoRebuy: true,
-      players: [
-        { name: "Remy Laurent", emoji: "🐙", strategyId: "maniac" },
-        { name: "Remy's Fish", emoji: "🐟", strategyId: "fish" },
-        { name: "Big Tony", emoji: "🐻", strategyId: "bully" },
-        { name: "Nana Pearl", emoji: "🐼", strategyId: "station" },
-        { name: "Jules Okafor", emoji: "🦁", strategyId: "lag" },
+      name: "Chaos Night",
+      sub: "6p cash · chaotic lineup",
+      description: "Wild 6-player auto-rebuy cash game with chaotic styles, big antes, and fast play.",
+      mode: "cash", opponentCount: 5, autoRebuy: true,
+      lineupGroups: [
+        ["maniac", "gambler"],
+        ["fish", "wildcard"],
+        ["bluffer", "lag"],
+        ["bully", "illusionist"],
+        ["station", "trapper"],
       ],
+      stacks: [1500, 2000, 3000], blinds: [[10, 20], [5, 10]], antes: [5, 2, 0], blindIncrease: [0],
+      difficulty: ["casual"], visibility: ["hidden", "showdown"], speeds: [0.2, 0.4],
     },
     heads: {
-      name: "Heads-Up Duel", mode: "tournament", opponentCount: 1, startingStack: 1500, sb: 10, bb: 20, ante: 0, blindIncreaseEvery: 10,
-      difficulty: "sharp", strategyVisibility: "always", speed: 0.8,
-      players: [{ name: "Vera Volkov", emoji: "🦈", strategyId: "shark" }],
+      name: "Heads-Up Duel",
+      sub: "1v1 duel · tough rival",
+      description: "Heads-up tournament against one tough, adaptive rival.",
+      mode: "tournament", opponentCount: 1,
+      lineupGroups: [["shark", "lag", "gto", "professor", "bully", "trapper", "illusionist", "sheriff", "wildcard"]],
+      stacks: [1500, 2000], blinds: [[10, 20], [15, 30]], antes: [0], blindIncrease: [8, 10, 12],
+      difficulty: ["sharp", "shark"], visibility: ["always", "showdown"], speeds: [0.8],
     },
   };
-  function surpriseSetup() {
-    const base = E.normalizeConfig(ui.draft);
-    const mode = Math.random() < 0.5 ? "tournament" : "cash";
-    const count = 1 + Math.floor(Math.random() * 5);
-    const stakes = [
-      { stack: 500, pairs: [[2, 5], [5, 10]], antes: [0, 1] },
-      { stack: 1000, pairs: [[5, 10], [10, 20]], antes: [0, 2, 5] },
-      { stack: 1500, pairs: [[5, 10], [10, 20]], antes: [0, 5] },
-      { stack: 2500, pairs: [[10, 20], [25, 50]], antes: [0, 5, 10] },
-      { stack: 5000, pairs: [[25, 50], [50, 100]], antes: [0, 10, 25] },
-    ];
-    const pick = stakes[Math.floor(Math.random() * stakes.length)];
-    const pair = pick.pairs[Math.floor(Math.random() * pick.pairs.length)];
-    const names = E.NAME_POOL.slice().sort(() => Math.random() - 0.5);
-    const styles = E.PROFILE_LIST.map((p) => p.id).sort(() => Math.random() - 0.5);
+  function pickRandom(list) {
+    return list[Math.floor(Math.random() * list.length)];
+  }
+  function shuffledCopy(list) {
+    const out = list.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const t = out[i]; out[i] = out[j]; out[j] = t;
+    }
+    return out;
+  }
+  function rollRoster(groups, count, humanName, humanEmoji) {
+    const styles = shuffledCopy(groups.map((group) => pickRandom(group)));
+    const pool = shuffledCopy(E.NAME_POOL).filter((n) => n.name !== humanName && n.emoji !== humanEmoji);
     const players = [];
     for (let i = 0; i < count; i++) {
-      const n = names[i % names.length];
-      players.push({ name: n.name, emoji: n.emoji, strategyId: styles[i % styles.length] });
+      const entry = pool[i % pool.length] || { name: `Seat ${i + 1}`, emoji: E.AVATARS[(i + 1) % E.AVATARS.length] };
+      players.push({ name: entry.name, emoji: entry.emoji, strategyId: styles[i % styles.length] });
     }
-    const difficulties = Object.keys(E.DIFFICULTIES);
-    const vis = ["always", "showdown", "hidden"];
-    const speeds = [0, 0.4, 0.8, 1.4, 2.4];
+    return players;
+  }
+  function rollRecord(label, cfg) {
+    const showStyles = cfg.strategyVisibility === "always";
+    return {
+      label,
+      mode: cfg.mode,
+      players: cfg.opponentCount + 1,
+      stack: cfg.startingStack,
+      sb: cfg.sb, bb: cfg.bb, ante: cfg.ante,
+      difficulty: cfg.difficulty,
+      visibility: cfg.strategyVisibility,
+      lineup: cfg.players.slice(0, cfg.opponentCount).map((pl) => {
+        if (!showStyles) return pl.name;
+        const prof = E.PROFILES[pl.strategyId] || E.PROFILES.tag;
+        return `${pl.name} (${prof.short})`;
+      }),
+    };
+  }
+  function describeRoll(roll) {
+    const mode = roll.mode === "cash" ? "Cash" : "Tournament";
+    const vis = roll.visibility === "always" ? "styles visible" : roll.visibility === "showdown" ? "styles at showdown" : "styles hidden";
+    const ante = roll.ante ? ` · ante ${fmt(roll.ante)}` : "";
+    const diff = (E.DIFFICULTIES[roll.difficulty] || E.DIFFICULTIES.sharp).name;
+    return `${mode} · ${roll.players} players · ${fmt(roll.stack)} stacks · ${fmt(roll.sb)}/${fmt(roll.bb)}${ante} · ${diff} AI · ${vis} · ${roll.lineup.join(", ")}`;
+  }
+  function presetRollNote() {
+    if (!ui.presetRoll) return "Presets roll a randomized lineup and stakes each time. Click a preset again to reshuffle.";
+    return `<strong>${esc(ui.presetRoll.label)} rolled:</strong> ${esc(describeRoll(ui.presetRoll))}. Click again to reshuffle.`;
+  }
+  function rollPreset(key) {
+    const p = PRESETS[key];
+    if (!p) return null;
+    const base = E.normalizeConfig(ui.draft);
+    const blinds = pickRandom(p.blinds);
+    const lineup = rollRoster(p.lineupGroups, p.opponentCount, base.humanName, base.humanEmoji);
+    return E.normalizeConfig(Object.assign({}, E.DEFAULT_CONFIG, {
+      humanName: base.humanName,
+      humanEmoji: base.humanEmoji,
+      sound: base.sound,
+      tableTalk: base.tableTalk,
+      coach: base.coach,
+      mode: p.mode,
+      opponentCount: p.opponentCount,
+      startingStack: pickRandom(p.stacks),
+      sb: blinds[0], bb: blinds[1],
+      ante: pickRandom(p.antes),
+      blindIncreaseEvery: p.mode === "tournament" ? pickRandom(p.blindIncrease) : 0,
+      difficulty: pickRandom(p.difficulty),
+      strategyVisibility: pickRandom(p.visibility),
+      speed: pickRandom(p.speeds),
+      autoRebuy: p.autoRebuy !== undefined ? p.autoRebuy : base.autoRebuy,
+      players: lineup,
+    }));
+  }
+  function surpriseSetup() {
+    const base = E.normalizeConfig(ui.draft);
+    const mode = pickRandom(["tournament", "cash"]);
+    const count = 1 + Math.floor(Math.random() * 5);
+    const [sb, bb] = pickRandom([[2, 5], [5, 10], [10, 20], [25, 50]]);
+    const startingStack = bb * pickRandom([50, 75, 100, 150, 200]);
+    const anteChoices = mode === "cash"
+      ? [0, 0, Math.max(1, Math.round(bb / 5))]
+      : [0, 0, Math.max(1, Math.round(bb / 10))];
+    const styles = shuffledCopy(E.PROFILE_LIST.map((p) => p.id)).slice(0, count);
+    const pool = shuffledCopy(E.NAME_POOL).filter((n) => n.name !== base.humanName && n.emoji !== base.humanEmoji);
+    const players = styles.map((id, i) => {
+      const n = pool[i % pool.length] || { name: `Seat ${i + 1}`, emoji: E.AVATARS[(i + 1) % E.AVATARS.length] };
+      return { name: n.name, emoji: n.emoji, strategyId: id };
+    });
     ui.draft = E.normalizeConfig(Object.assign({}, base, {
-      mode, opponentCount: count, startingStack: pick.stack, sb: pair[0], bb: pair[1],
-      ante: pick.antes[Math.floor(Math.random() * pick.antes.length)],
-      blindIncreaseEvery: mode === "tournament" ? [4, 6, 8, 12][Math.floor(Math.random() * 4)] : 0,
+      mode, opponentCount: count, startingStack, sb, bb,
+      ante: pickRandom(anteChoices),
+      blindIncreaseEvery: mode === "tournament" ? pickRandom([4, 6, 8, 10, 12]) : 0,
       autoRebuy: mode === "cash" ? Math.random() < 0.75 : base.autoRebuy,
-      difficulty: difficulties[Math.floor(Math.random() * difficulties.length)],
-      strategyVisibility: vis[Math.floor(Math.random() * vis.length)],
-      speed: speeds[Math.floor(Math.random() * speeds.length)],
+      difficulty: pickRandom(Object.keys(E.DIFFICULTIES)),
+      strategyVisibility: pickRandom(["always", "showdown", "hidden"]),
+      speed: pickRandom([0, 0.4, 0.8, 1.4, 2.4]),
       players,
     }));
     saveDraft();
+    ui.presetRoll = rollRecord("Surprise table", ui.draft);
+    ui.lobbyRevealStyles = false;
     renderLobby();
-    toast("New random table.");
+    toast(`Surprise table: ${ui.draft.opponentCount + 1} players · ${fmt(sb)}/${fmt(bb)} · ${E.DIFFICULTIES[ui.draft.difficulty].name} AI`);
   }
   function applyPreset(key) {
     const p = PRESETS[key];
     if (!p) return;
-    const baseName = ui.draft.humanName, baseEmoji = ui.draft.humanEmoji;
-    const keep = { sound: ui.draft.sound, tableTalk: ui.draft.tableTalk, coach: ui.draft.coach, autoRebuy: p.autoRebuy !== undefined ? p.autoRebuy : ui.draft.autoRebuy };
-    const merged = Object.assign({}, E.DEFAULT_CONFIG, keep, p);
-    merged.players = p.players.map((x) => Object.assign({}, x));
-    merged.opponentCount = p.opponentCount;
-    merged.humanName = baseName;
-    merged.humanEmoji = baseEmoji;
-    merged.mode = p.mode;
-    // Fix any avatar that is not in the standard palette.
-    merged.players.forEach((pl, i) => { if (!E.AVATARS.includes(pl.emoji)) pl.emoji = E.AVATARS[(i * 3 + 1) % E.AVATARS.length]; });
-    ui.draft = E.normalizeConfig(merged);
+    const cfg = rollPreset(key);
+    if (!cfg) return;
+    ui.draft = cfg;
     saveDraft();
+    ui.presetRoll = rollRecord(p.name, cfg);
+    ui.lobbyRevealStyles = false;
     renderLobby();
+    toast(`${p.name}: ${cfg.opponentCount + 1} players · ${fmt(cfg.sb)}/${fmt(cfg.bb)} · ${E.DIFFICULTIES[cfg.difficulty].name} AI`);
   }
 
   function renderMiniPreview(cfg) {
@@ -973,6 +1061,8 @@
     if (summary) summary.textContent = lobbySummaryText(cfg);
     const mobileNote = document.getElementById("pk-lobby-mobile-note");
     if (mobileNote) mobileNote.textContent = lobbySummaryText(cfg);
+    const presetNote = document.getElementById("pk-preset-note");
+    if (presetNote) presetNote.innerHTML = presetRollNote();
   }
   function lobbySummaryText(cfg) {
     const mode = cfg.mode === "cash" ? "Cash game" : "Tournament";
@@ -1000,16 +1090,27 @@
       </div>`;
   }
 
+  function lobbyStylesHidden(cfg) {
+    return cfg.strategyVisibility !== "always" && !ui.lobbyRevealStyles;
+  }
   function renderOpponentRows(cfg) {
+    const hideStyles = lobbyStylesHidden(cfg);
+    const secretNote = cfg.strategyVisibility === "showdown"
+      ? "Hidden until showdown — read the table."
+      : "Hidden — read the table and adjust.";
     return cfg.players.slice(0, cfg.opponentCount).map((p, i) => {
       const P = E.PROFILES[p.strategyId] || E.PROFILES.tag;
+      const strategyControls = hideStyles
+        ? `<div class="pk-opp-secret" aria-label="Style hidden">Mystery style</div>
+        <div class="pk-opp-blurb pk-opp-blurb--secret" id="pk-opp-blurb-${i}"><span class="pk-opp-blurb-text">${esc(secretNote)}</span></div>`
+        : `<select class="pk-select pk-opp-strategy" aria-label="Strategy for ${esc(p.name)}" data-opp-index="${i}" data-opp-field="strategyId">${strategyOptions(p.strategyId)}</select>
+        <div class="pk-opp-blurb ${profileClass(p)}" id="pk-opp-blurb-${i}" style="--style-color:${P.color}">
+          <span class="pk-tier-dot"></span><span class="pk-tier-label">${esc(P.tier)}</span><span class="pk-opp-blurb-text">${esc(P.blurb)}</span>
+        </div>`;
       return `<div class="pk-opp-row">
         <select class="pk-select pk-select--emoji" aria-label="Avatar for ${esc(p.name)}" data-opp-index="${i}" data-opp-field="emoji">${avatarOptions(p.emoji)}</select>
         <input class="pk-input pk-opp-name" type="text" maxlength="18" autocomplete="off" aria-label="Opponent ${i + 1} name" value="${esc(p.name)}" data-opp-index="${i}" data-opp-field="name" />
-        <select class="pk-select pk-opp-strategy" aria-label="Strategy for ${esc(p.name)}" data-opp-index="${i}" data-opp-field="strategyId">${strategyOptions(p.strategyId)}</select>
-        <div class="pk-opp-blurb ${profileClass(p)}" id="pk-opp-blurb-${i}" style="--style-color:${P.color}">
-          <span class="pk-tier-dot"></span><span class="pk-tier-label">${esc(P.tier)}</span><span class="pk-opp-blurb-text">${esc(P.blurb)}</span>
-        </div>
+        ${strategyControls}
       </div>`;
     }).join("");
   }
@@ -1082,14 +1183,16 @@
 
       ${localBanner}
 
-      <div class="pk-preset-row">
-        <span class="pk-preset-label">Quick presets</span>
-        <button class="pk-preset-chip" data-action="apply-preset" data-preset="friday">Friday Night</button>
-        <button class="pk-preset-chip" data-action="apply-preset" data-preset="cash">Low-Stakes Cash</button>
-        <button class="pk-preset-chip" data-action="apply-preset" data-preset="highroller">High Roller</button>
-        <button class="pk-preset-chip" data-action="apply-preset" data-preset="chaos">Chaos Night</button>
-        <button class="pk-preset-chip" data-action="apply-preset" data-preset="heads">Heads-Up Duel</button>
-        <button class="pk-preset-chip" data-action="surprise" title="Roll a random table setup">Surprise me</button>
+      <div class="pk-preset-block">
+        <div class="pk-preset-row">
+          <span class="pk-preset-label">Quick presets</span>
+          ${Object.keys(PRESETS).map((key) => {
+            const p = PRESETS[key];
+            return `<button class="pk-preset-chip" data-action="apply-preset" data-preset="${key}" title="${esc(p.description)}" aria-label="${esc(`${p.name} — ${p.sub}. ${p.description}`)}"><span class="pk-preset-name">${esc(p.name)}</span><span class="pk-preset-sub">${esc(p.sub)}</span></button>`;
+          }).join("")}
+          <button class="pk-preset-chip pk-preset-chip--surprise" data-action="surprise" title="Roll a completely random table: format, stakes, lineup, and AI"><span class="pk-preset-name">Surprise me</span><span class="pk-preset-sub">Random format, stakes &amp; crew</span></button>
+        </div>
+        <p class="pk-preset-note" id="pk-preset-note" aria-live="polite">${presetRollNote()}</p>
       </div>
 
       ${ui.game && ui.game.phase === "gameover" ? `<div class="pk-resume-banner"><div><strong>Your last game is finished.</strong> <span>Check the final standings or set up a fresh table below.</span></div><button class="pk-btn pk-btn--sm" data-action="view-final">View results</button></div>` : ""}
@@ -1157,6 +1260,7 @@
               <div class="pk-opp-actions">
                 <button class="pk-btn pk-btn--sm pk-btn--ghost" data-action="randomize-styles" title="Randomize every opponent's style">Random styles</button>
                 <button class="pk-btn pk-btn--sm pk-btn--ghost" data-action="shuffle-seats" title="Shuffle names and avatars">Shuffle names</button>
+                ${d.strategyVisibility !== "always" ? `<button class="pk-btn pk-btn--sm pk-btn--ghost" data-action="toggle-lobby-styles" title="${lobbyStylesHidden(d) ? "Reveal each opponent's hidden style (spoilers)" : "Hide opponent styles again"}">${lobbyStylesHidden(d) ? "Reveal styles" : "Hide styles"}</button>` : ""}
               </div>
             </div>
             <div class="pk-opp-list" id="pk-opp-list">${renderOpponentRows(d)}</div>
@@ -2780,6 +2884,9 @@
         <div class="pk-help-section">
           <h3>Opponent archetypes</h3>
           <p>Every AI plays a poker archetype. Set “Opponent strategies” to Visible to show each badge, At showdown to reveal it after a showdown, or Hidden to learn it from betting patterns alone.</p>
+          <p>Observant styles — like TAG, LAG, Shark, Professor, GTO Solver, Illusionist, Bully, and Sheriff — watch how everyone at the table bets, including you, and adjust their ranges, bluffs, and calls to exploit what they see.</p>
+          <p>Quick presets roll a randomized lineup and stakes each time; click the same preset again to reshuffle. Surprise me rolls a completely different table.</p>
+          <p>When a table hides opponent styles (Hidden or At showdown), the start screen hides which player has which style by default. Use Reveal styles there to inspect it anyway.</p>
           <div class="pk-style-legend">${legend}</div>
         </div>
         <div class="pk-modal-actions"><button type="button" class="pk-btn pk-btn--gold" data-action="close-modal">Got it</button></div>
@@ -3014,6 +3121,7 @@
       // lobby draft controls
       case "apply-preset": applyPreset(el.dataset.preset); break;
       case "surprise": surpriseSetup(); break;
+      case "toggle-lobby-styles": ui.lobbyRevealStyles = !ui.lobbyRevealStyles; renderLobby(); break;
       case "toggle-options": ui.lobbyOptionsOpen = !ui.lobbyOptionsOpen; renderLobby(); break;
       case "set-draft": {
         const field = el.dataset.field, value = el.dataset.value;

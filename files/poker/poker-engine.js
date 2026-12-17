@@ -15,7 +15,7 @@
   const STREETS = ["preflop", "flop", "turn", "river"];
   const STREET_LABELS = { preflop: "Pre-flop", flop: "Flop", turn: "Turn", river: "River" };
 
-  const AVATARS = ["🦊", "🐻", "🦈", "🐼", "🦉", "🦁", "🐙", "🐺", "🐊", "🦅", "🐍", "🦝", "🐯", "🦄", "🐟", "🦑", "🤖", "👑", "🎩", "🕶️"];
+  const AVATARS = ["🦊", "🐻", "🦈", "🐼", "🦉", "🦁", "🐙", "🐺", "🐊", "🦅", "🐍", "🦝", "🐯", "🦄", "🐟", "🦑", "🤖", "👑", "🎩", "🕶️", "🐢"];
 
   const DIFFICULTIES = {
     rookie: { id: "rookie", name: "Rookie", accuracy: 0.35, blurb: "Loose math and frequent blunders. A gentle warm-up." },
@@ -28,7 +28,8 @@
   const PROFILE_LIST = [
     {
       id: "tag", name: "TAG Grinder", short: "TAG", tier: "Strong", baseSkill: 0.86, color: "#e6b85c",
-      blurb: "Tight ranges, relentless aggression, and good position. A tough regular.",
+      blurb: "Tight ranges, relentless aggression, and position. A tough regular who adjusts to the table.",
+      adaptive: 0.35,
       pre: { openEarly: 0.52, openMid: 0.44, openLate: 0.34, openChance: 0.95, threeBet: 0.74, threeBetChance: 0.85, callRaise: 0.50, limp: 0.30, callPad: 0, callAllIn: 0.82, openSize: 2.6, threeBetMult: 3.0 },
       post: { valueBet: 0.58, raiseValue: 0.68, raiseChance: 0.82, bluff: 0.12, cbet: 0.62, barrel: 0.48, callPad: 0, slowplay: 0.03, sizing: 0.66, probe: 0.26, polarize: true },
       blunderMult: 0.7,
@@ -43,7 +44,8 @@
     },
     {
       id: "lag", name: "LAG Assassin", short: "LAG", tier: "Strong", baseSkill: 0.82, color: "#f08a5d",
-      blurb: "Wide ranges and constant pressure, with plenty of barrels.",
+      blurb: "Wide ranges and constant pressure. Watches who folds and keeps the barrels coming.",
+      adaptive: 0.35,
       pre: { openEarly: 0.36, openMid: 0.26, openLate: 0.15, openChance: 0.97, threeBet: 0.60, threeBetChance: 0.86, callRaise: 0.38, limp: 0.22, callPad: -0.02, callAllIn: 0.76, openSize: 2.9, threeBetMult: 3.2 },
       post: { valueBet: 0.54, raiseValue: 0.64, raiseChance: 0.86, bluff: 0.27, cbet: 0.74, barrel: 0.62, callPad: -0.02, slowplay: 0.04, sizing: 0.74, probe: 0.36, polarize: true },
       blunderMult: 0.8,
@@ -58,7 +60,8 @@
     },
     {
       id: "shark", name: "The Shark", short: "Shark", tier: "Strong", baseSkill: 0.94, color: "#58b4e6",
-      blurb: "Balanced and observant. Adjusts to the table and punishes mistakes.",
+      blurb: "Balanced and observant. Tracks everyone's betting — including yours — and punishes leaks.",
+      adaptive: 1,
       pre: { openEarly: 0.44, openMid: 0.34, openLate: 0.24, openChance: 0.95, threeBet: 0.66, threeBetChance: 0.86, callRaise: 0.42, limp: 0.26, callPad: 0, callAllIn: 0.82, openSize: 2.7, threeBetMult: 3.05 },
       post: { valueBet: 0.55, raiseValue: 0.65, raiseChance: 0.84, bluff: 0.19, cbet: 0.64, barrel: 0.52, callPad: 0, slowplay: 0.06, sizing: 0.68, probe: 0.30, polarize: true },
       exploitative: true, blunderMult: 0.4,
@@ -73,7 +76,8 @@
     },
     {
       id: "professor", name: "The Professor", short: "Prof", tier: "Strong", baseSkill: 0.90, color: "#79c7a8",
-      blurb: "Pot odds, equity, and discipline. Never pays a bad price for a draw.",
+      blurb: "Pot odds, equity, and discipline. Adjusts its math to how the table actually plays.",
+      adaptive: 0.75,
       pre: { openEarly: 0.50, openMid: 0.40, openLate: 0.30, openChance: 0.95, threeBet: 0.72, threeBetChance: 0.82, callRaise: 0.48, limp: 0.24, callPad: -0.012, callAllIn: 0.86, openSize: 2.6, threeBetMult: 3.0 },
       post: { valueBet: 0.57, raiseValue: 0.68, raiseChance: 0.82, bluff: 0.11, cbet: 0.56, barrel: 0.42, callPad: -0.012, slowplay: 0.02, sizing: 0.64, probe: 0.22, polarize: true },
       exploitative: true, blunderMult: 0.5,
@@ -84,6 +88,37 @@
         check: ["Checking keeps the pot controlled.", "I'll realize my equity."],
         fold: ["Negative expected value.", "The math says fold."],
         win: ["Expected value, realized.", "The numbers don't lie."],
+      },
+    },
+    {
+      id: "gto", name: "GTO Solver", short: "Solver", tier: "Strong", baseSkill: 0.93, color: "#8ab4f8",
+      blurb: "Balanced solver-style lines with mixed frequencies, small bets, and almost no leaks.",
+      adaptive: 0.25,
+      pre: { openEarly: 0.46, openMid: 0.38, openLate: 0.28, openChance: 0.96, threeBet: 0.68, threeBetChance: 0.88, callRaise: 0.45, limp: 0.22, callPad: -0.005, callAllIn: 0.84, openSize: 2.5, threeBetMult: 2.9 },
+      post: { valueBet: 0.55, raiseValue: 0.66, raiseChance: 0.85, bluff: 0.17, cbet: 0.58, barrel: 0.46, callPad: -0.005, slowplay: 0.05, sizing: 0.62, probe: 0.34, polarize: true },
+      blunderMult: 0.3,
+      talk: {
+        raise: ["Mixed in some raises here.", "This frequency is balanced.", "The solver likes a raise."],
+        allin: ["All-in is the balanced play.", "Committed. Your turn."],
+        call: ["Calling at the right frequency.", "The price is fine."],
+        check: ["Checking keeps my range balanced.", "I'll mix in a check."],
+        fold: ["Outside my range.", "Not enough equity."],
+        win: ["Balanced play wins in the long run.", "The mix worked."],
+      },
+    },
+    {
+      id: "illusionist", name: "The Illusionist", short: "Illusion", tier: "Strong", baseSkill: 0.88, color: "#d78bf0",
+      blurb: "Mixes bluffs and slowplays so you can never tell if the bet is real. Finds the folders.",
+      adaptive: 0.8, exploitative: true, blunderMult: 0.55,
+      pre: { openEarly: 0.44, openMid: 0.34, openLate: 0.23, openChance: 0.93, threeBet: 0.64, threeBetChance: 0.84, callRaise: 0.42, limp: 0.24, callPad: -0.01, callAllIn: 0.80, openSize: 2.7, threeBetMult: 3.05 },
+      post: { valueBet: 0.52, raiseValue: 0.64, raiseChance: 0.88, bluff: 0.32, cbet: 0.68, barrel: 0.58, callPad: -0.015, slowplay: 0.42, sizing: 0.70, probe: 0.30, polarize: true },
+      talk: {
+        raise: ["Is it value or a bluff? Good luck.", "I'm applying pressure.", "Surprise."],
+        allin: ["All-in. Care to guess?", "Let's make this interesting."],
+        call: ["I'll see what you have.", "I'll play along."],
+        check: ["I'll let you wonder.", "Check. For now."],
+        fold: ["You caught me this time.", "Not the right spot."],
+        win: ["Didn't see that coming, did you?", "Illusion pays."],
       },
     },
     {
@@ -103,7 +138,8 @@
     },
     {
       id: "bully", name: "Table Bully", short: "Bully", tier: "Solid", baseSkill: 0.70, color: "#e07a7a",
-      blurb: "Big bets, bigger ego. Tries to buy pots and push shorter stacks around.",
+      blurb: "Big bets, bigger ego. Picks on short stacks and players who fold too often.",
+      adaptive: 0.65,
       pre: { openEarly: 0.38, openMid: 0.28, openLate: 0.18, openChance: 0.92, threeBet: 0.62, threeBetChance: 0.82, callRaise: 0.36, limp: 0.18, callPad: -0.03, callAllIn: 0.72, openSize: 3.7, threeBetMult: 3.4 },
       post: { valueBet: 0.52, raiseValue: 0.63, raiseChance: 0.85, bluff: 0.26, cbet: 0.70, barrel: 0.56, callPad: -0.025, slowplay: 0.04, sizing: 0.92, probe: 0.32, polarize: true },
       bully: true, overbet: true, blunderMult: 0.85,
@@ -114,6 +150,36 @@
         check: ["I'm feeling generous.", "Free card. Enjoy it."],
         fold: ["Keep the change.", "I'll be back."],
         win: ["Respect the stack.", "My table, my rules."],
+      },
+    },
+    {
+      id: "textbook", name: "By-the-Book", short: "Textbook", tier: "Solid", baseSkill: 0.72, color: "#c9b28a",
+      blurb: "Straightforward tight-aggressive poker. Little trickery, plenty of value bets.",
+      blunderMult: 0.85,
+      pre: { openEarly: 0.55, openMid: 0.46, openLate: 0.36, openChance: 0.94, threeBet: 0.76, threeBetChance: 0.80, callRaise: 0.54, limp: 0.26, callPad: 0.005, callAllIn: 0.84, openSize: 2.7, threeBetMult: 3.0 },
+      post: { valueBet: 0.60, raiseValue: 0.72, raiseChance: 0.78, bluff: 0.05, cbet: 0.55, barrel: 0.40, callPad: 0.005, slowplay: 0.01, sizing: 0.64, probe: 0.18, polarize: false },
+      talk: {
+        raise: ["Standard raise.", "This is the correct play.", "Raise for value."],
+        allin: ["All-in. By the book.", "I have the hand to commit."],
+        call: ["Calling with the right price.", "I'll take a look."],
+        check: ["Check. Standard.", "I'll control the pot."],
+        fold: ["Disciplined fold.", "Not in my range."],
+        win: ["Solid fundamentals.", "That's how it's written."],
+      },
+    },
+    {
+      id: "sheriff", name: "The Sheriff", short: "Sheriff", tier: "Solid", baseSkill: 0.76, color: "#c78f5e",
+      blurb: "Calls down light and hates being bluffed. Reads each opponent's betting patterns.",
+      adaptive: 0.9, exploitative: true, blunderMult: 0.65,
+      pre: { openEarly: 0.50, openMid: 0.40, openLate: 0.30, openChance: 0.90, threeBet: 0.70, threeBetChance: 0.78, callRaise: 0.44, limp: 0.20, callPad: -0.02, callAllIn: 0.82, openSize: 2.5, threeBetMult: 2.9 },
+      post: { valueBet: 0.55, raiseValue: 0.66, raiseChance: 0.80, bluff: 0.08, cbet: 0.48, barrel: 0.36, callPad: -0.055, slowplay: 0.08, sizing: 0.62, probe: 0.22, polarize: false },
+      talk: {
+        raise: ["I don't think you have it.", "That's not going to work here.", "Raise. I'm onto you."],
+        allin: ["All-in. Show me what you've got.", "I'm calling your bluff."],
+        call: ["I'll keep an eye on you.", "I've seen enough to call.", "Nice try."],
+        check: ["Go ahead. I'm watching.", "Check."],
+        fold: ["I'll let it slide this time.", "That one looked real."],
+        win: ["Caught you red-handed.", "No bluffing past me."],
       },
     },
     {
@@ -147,6 +213,36 @@
       },
     },
     {
+      id: "gambler", name: "The Gambler", short: "Gambler", tier: "Wild", baseSkill: 0.48, color: "#ff9f43",
+      blurb: "Loves big pots and coin flips. Overbets, chases, and lets it ride.",
+      chaos: 0.12, overbet: true, blunderMult: 1.15,
+      pre: { openEarly: 0.40, openMid: 0.30, openLate: 0.20, openChance: 0.88, threeBet: 0.54, threeBetChance: 0.82, callRaise: 0.24, limp: 0.18, callPad: -0.05, callAllIn: 0.66, openSize: 3.4, threeBetMult: 3.4 },
+      post: { valueBet: 0.50, raiseValue: 0.60, raiseChance: 0.88, bluff: 0.36, cbet: 0.70, barrel: 0.62, callPad: -0.05, slowplay: 0.02, sizing: 1.02, probe: 0.34, polarize: true },
+      talk: {
+        raise: ["Let's make it spicy.", "More chips, more fun.", "I'm feeling lucky."],
+        allin: ["All-in! Let it ride!", "Coin flip? Say less."],
+        call: ["I'll chase it.", "Price is small enough."],
+        check: ["Feeling nags. Check.", "I'll maybe wait."],
+        fold: ["Rough hand. Fold.", "The cards owe me one."],
+        win: ["Lucky day!", "Sometimes it's just meant to be."],
+      },
+    },
+    {
+      id: "wildcard", name: "Wildcard", short: "Wildcard", tier: "Wild", baseSkill: 0.40, color: "#e86fb1",
+      blurb: "Unreadable and erratic. One hand it plays like a nit, the next like a maniac.",
+      chaos: 0.32, overbet: true, blunderMult: 1.35,
+      pre: { openEarly: 0.62, openMid: 0.22, openLate: 0.48, openChance: 0.55, threeBet: 0.82, threeBetChance: 0.62, callRaise: 0.30, limp: 0.30, callPad: -0.02, callAllIn: 0.58, openSize: 3.6, threeBetMult: 3.3 },
+      post: { valueBet: 0.58, raiseValue: 0.68, raiseChance: 0.60, bluff: 0.38, cbet: 0.52, barrel: 0.60, callPad: -0.03, slowplay: 0.28, sizing: 0.88, probe: 0.38, polarize: true },
+      talk: {
+        raise: ["Why not?", "I flipped a coin. It said raise.", "Let's see what happens."],
+        allin: ["All-in. No idea why.", "Let's find out together."],
+        call: ["Sure, let's see it.", "I'm curious."],
+        check: ["Check. Or maybe not.", "I'll check... this time."],
+        fold: ["Nope. Next hand.", "Even I have limits."],
+        win: ["No plan, perfect result.", "Chaos rewards."],
+      },
+    },
+    {
       id: "rock", name: "The Rock", short: "Rock", tier: "Weak", baseSkill: 0.62, color: "#8fa3b8",
       blurb: "Patient and predictable. Waits for premium hands and folds when the heat turns up.",
       pre: { openEarly: 0.76, openMid: 0.70, openLate: 0.62, openChance: 0.95, threeBet: 0.90, threeBetChance: 0.85, callRaise: 0.72, limp: 0.38, callPad: 0.03, callAllIn: 0.86, openSize: 2.4, threeBetMult: 2.7 },
@@ -176,6 +272,36 @@
         win: ["I knew it! Eventually.", "Calling always works!"],
       },
     },
+    {
+      id: "tourist", name: "The Tourist", short: "Tourist", tier: "Weak", baseSkill: 0.36, color: "#9bbf8a",
+      blurb: "Loose and passive. Limps into lots of pots, calls small bets, and folds to real heat.",
+      blunderMult: 1.25,
+      pre: { openEarly: 0.68, openMid: 0.58, openLate: 0.50, openChance: 0.28, threeBet: 0.88, threeBetChance: 0.25, callRaise: 0.28, limp: 0.08, callPad: -0.07, callAllIn: 0.60, openSize: 2.0, threeBetMult: 2.4 },
+      post: { valueBet: 0.66, raiseValue: 0.82, raiseChance: 0.26, bluff: 0.02, cbet: 0.18, barrel: 0.14, callPad: -0.07, slowplay: 0.04, sizing: 0.50, probe: 0.04, polarize: false },
+      talk: {
+        raise: ["Oh, is it my turn to raise?", "Sure, let's raise!"],
+        allin: ["All-in? That's a lot... okay!", "I'll try it."],
+        call: ["I'll call, this is fun.", "Is that a lot? I'll call."],
+        check: ["I'll just check.", "Check for me."],
+        fold: ["Whoa, too much for me.", "I'm out."],
+        win: ["Wait, I won? Nice!", "That was fun!"],
+      },
+    },
+    {
+      id: "bluffer", name: "The Bluffer", short: "Bluffer", tier: "Weak", baseSkill: 0.44, color: "#d97a6c",
+      blurb: "Bets way too often with nothing. Folds when someone finally plays back.",
+      chaos: 0.05, overbet: true, blunderMult: 1.15,
+      pre: { openEarly: 0.50, openMid: 0.36, openLate: 0.22, openChance: 0.78, threeBet: 0.58, threeBetChance: 0.70, callRaise: 0.30, limp: 0.20, callPad: -0.02, callAllIn: 0.55, openSize: 2.9, threeBetMult: 3.0 },
+      post: { valueBet: 0.48, raiseValue: 0.68, raiseChance: 0.50, bluff: 0.55, cbet: 0.86, barrel: 0.72, callPad: -0.02, slowplay: 0, sizing: 0.82, probe: 0.42, polarize: true },
+      talk: {
+        raise: ["I'm betting. Obviously.", "Pressure! It's all pressure.", "Do you even have it?"],
+        allin: ["All-in. Fold, I dare you.", "Go on, fold."],
+        call: ["Fine, I'll call.", "Wait, are you strong?"],
+        check: ["I'll check. For now.", "Suspicious check."],
+        fold: ["Okay okay, you win.", "You actually had it?"],
+        win: ["They always fold!", "Bluffing works!"],
+      },
+    },
   ];
   const PROFILES = Object.fromEntries(PROFILE_LIST.map((p) => [p.id, p]));
 
@@ -190,6 +316,14 @@
     { name: "Remy Laurent", emoji: "🐙" },
     { name: "Cass Nakamura", emoji: "🦅" },
     { name: "Old Man Jenkins", emoji: "🐢" },
+    { name: "Priya Nair", emoji: "🦄" },
+    { name: "Hector Ruiz", emoji: "🐊" },
+    { name: "Mina Park", emoji: "🦝" },
+    { name: "Dante Brooks", emoji: "🐯" },
+    { name: "Yuki Tanaka", emoji: "🦑" },
+    { name: "Unit 7", emoji: "🤖" },
+    { name: "Ava Lindqvist", emoji: "👑" },
+    { name: "Mister Finch", emoji: "🎩" },
   ];
 
   const DEFAULT_CONFIG = {
@@ -422,6 +556,110 @@
     return clamp(D.accuracy * (0.65 + 0.35 * P.baseSkill), 0.05, 1);
   }
 
+  // ---------- table reads ----------
+  function freshRead() {
+    return {
+      hands: 0, vpip: 0, pfr: 0,
+      facedBet: 0, foldedToBet: 0,
+      preFacedRaise: 0, preFoldedToRaise: 0,
+      aggrActions: 0, passiveActions: 0,
+      postFacedBet: 0, postFolds: 0, postBets: 0, postCalls: 0, postChecks: 0,
+      showdowns: 0, showdownWins: 0,
+    };
+  }
+  function ensureReads(game) {
+    if (!Array.isArray(game.reads)) game.reads = [];
+    for (const p of game.players) {
+      const existing = game.reads[p.seat];
+      game.reads[p.seat] = Object.assign(freshRead(), existing && typeof existing === "object" ? existing : {});
+    }
+    return game.reads;
+  }
+  function readOf(game, seat) {
+    if (!Array.isArray(game.reads)) game.reads = [];
+    let r = game.reads[seat];
+    if (!r) r = game.reads[seat] = freshRead();
+    return r;
+  }
+  function recordActionRead(game, p, actionType, legal, raisesBefore) {
+    const r = readOf(game, p.seat);
+    const pre = game.street === "preflop";
+    const facing = legal.toCall > 0;
+    const facingRaisePre = pre && facing && raisesBefore > 0;
+    if (pre) {
+      if ((actionType === "call" || actionType === "raise") && !p.vpipThisHand) {
+        r.vpip++;
+        p.vpipThisHand = true;
+      }
+      if (actionType === "raise" && !p.pfrThisHand) {
+        r.pfr++;
+        p.pfrThisHand = true;
+      }
+      if (facingRaisePre) {
+        r.preFacedRaise++;
+        if (actionType === "fold") r.preFoldedToRaise++;
+      }
+    }
+    if (facing) {
+      r.facedBet++;
+      if (actionType === "fold") r.foldedToBet++;
+      if (!pre) {
+        r.postFacedBet++;
+        if (actionType === "fold") r.postFolds++;
+      }
+    }
+    if (actionType === "raise") {
+      r.aggrActions++;
+      if (!pre) r.postBets++;
+    } else if (actionType === "call") {
+      r.passiveActions++;
+      if (!pre) r.postCalls++;
+    } else if (actionType === "check") {
+      r.passiveActions++;
+      if (!pre) r.postChecks++;
+    }
+  }
+  function readMetrics(read) {
+    const r = read || freshRead();
+    const hands = Math.max(0, r.hands || 0);
+    const aggr = r.aggrActions || 0, passive = r.passiveActions || 0;
+    const postBets = r.postBets || 0, postCalls = r.postCalls || 0, postChecks = r.postChecks || 0;
+    return {
+      hands,
+      vpip: ((r.vpip || 0) + 2) / (hands + 6),
+      pfr: ((r.pfr || 0) + 1) / (hands + 6),
+      foldToBet: ((r.foldedToBet || 0) + 3) / ((r.facedBet || 0) + 6),
+      preFoldToRaise: ((r.preFoldedToRaise || 0) + 2) / ((r.preFacedRaise || 0) + 4),
+      postFold: ((r.postFolds || 0) + 3) / ((r.postFacedBet || 0) + 6),
+      aggrFreq: (aggr + 1) / (aggr + passive + 4),
+      postAggFreq: (postBets + 1) / (postBets + postCalls + postChecks + 4),
+      confidence: clamp(hands / 8, 0, 1),
+    };
+  }
+  function profileAdapt(P) {
+    if (!P) return 0;
+    if (P.adaptive != null) return clamp(P.adaptive, 0, 1);
+    return P.exploitative ? 0.6 : 0;
+  }
+  function opponentReadSummary(game, seat) {
+    const others = activePlayers(game).filter((p) => p.seat !== seat);
+    const details = others.map((p) => {
+      const m = readMetrics(readOf(game, p.seat));
+      return { seat: p.seat, player: p, isHuman: !!p.isHuman, stack: p.stack, metrics: m, style: p.isHuman ? null : (PROFILES[p.strategyId] || null) };
+    });
+    const neutral = { vpip: 0.33, pfr: 0.16, foldToBet: 0.5, preFoldToRaise: 0.5, postFold: 0.5, aggrFreq: 0.35, postAggFreq: 0.35, confidence: 0 };
+    if (!details.length) return { details, table: neutral };
+    let wsum = 0;
+    const table = { vpip: 0, pfr: 0, foldToBet: 0, preFoldToRaise: 0, postFold: 0, aggrFreq: 0, postAggFreq: 0, confidence: 0 };
+    for (const d of details) {
+      const w = 0.35 + 0.65 * d.metrics.confidence;
+      wsum += w;
+      for (const key of Object.keys(table)) table[key] += d.metrics[key] * w;
+    }
+    for (const key of Object.keys(table)) table[key] /= wsum || 1;
+    return { details, table };
+  }
+
   // ---------- config ----------
   function sanitizeName(name, fallback) {
     const s = String(name == null ? "" : name).replace(/[<>]/g, "").trim().slice(0, 18);
@@ -596,10 +834,12 @@
     const strengthHat = clamp(rawStrength + noise, 0, 1);
     const pot = totalContributions(game);
     const potOdds = legal.toCall > 0 ? legal.toCall / (pot + legal.toCall) : 0;
+    const readSummary = opponentReadSummary(game, seat);
     return {
       game, me, seat, P, legal, nOpp, opps, street, streetIdx, ip, pos, rawEq, eqHat, rawStrength, strengthHat,
       pot, potOdds, skill, bb: game.blinds.bb, sb: game.blinds.sb, raises: game.raisesThisStreet,
       limpCount: game.limpersThisStreet || 0, activeCount, stack: me.stack, rand: Math.random,
+      adapt: profileAdapt(P), oppReads: readSummary.details, tableRead: readSummary.table,
     };
   }
   function roundToChips(amount, sb) {
@@ -671,11 +911,17 @@
   function decidePreflop(ctx) {
     const { P, legal, me, game, bb, strengthHat, eqHat, potOdds, raises } = ctx;
     const facingRaise = raises > 0;
-    const openThresh = (ctx.pos === "late" ? P.pre.openLate : ctx.pos === "mid" ? P.pre.openMid : P.pre.openEarly) - Math.min(0.07, ctx.limpCount * 0.025);
+    const adapt = ctx.adapt || 0;
+    const table = ctx.tableRead || { preFoldToRaise: 0.5, vpip: 0.33 };
+    const tableFold = clamp((table.preFoldToRaise - 0.5) * 1.6, -0.5, 0.7);
+    const tableLoose = clamp((table.vpip - 0.33) * 1.2, -0.4, 0.7);
+    const openThresh = (ctx.pos === "late" ? P.pre.openLate : ctx.pos === "mid" ? P.pre.openMid : P.pre.openEarly)
+      - Math.min(0.07, ctx.limpCount * 0.025) + adapt * (0.05 * tableLoose - 0.08 * tableFold);
+    const openChance = clamp(P.pre.openChance + adapt * (0.08 * tableFold - 0.03 * tableLoose), 0.15, 1);
     if (!facingRaise) {
       const strongOpen = strengthHat >= openThresh;
       const shortStack = ctx.stack <= bb * 9;
-      if (legal.canRaise && strongOpen && (ctx.rand() < P.pre.openChance || shortStack)) {
+      if (legal.canRaise && strongOpen && (ctx.rand() < openChance || shortStack)) {
         return sizePreflopOpen(ctx);
       }
       if (legal.toCall <= 0) return { type: "check" };
@@ -690,11 +936,18 @@
     }
     // Facing at least one raise
     const raiseCount = raises;
-    const valueThresh = P.pre.threeBet + Math.max(0, raiseCount - 1) * 0.07 + (raiseCount >= 2 ? 0.06 : 0) + (raiseCount >= 3 ? 0.06 : 0);
+    const oppReads = ctx.oppReads || [];
+    const aggressor = oppReads.find((d) => d.seat === game.handAggressorSeat) || oppReads[0] || null;
+    const aggMetrics = aggressor ? aggressor.metrics : null;
+    const raiserLoose = aggMetrics ? clamp((aggMetrics.vpip - 0.33) * 1.4, -0.45, 0.8) : 0;
+    const raiserFold = aggMetrics ? aggMetrics.preFoldToRaise : 0.5;
+    const valueThresh = P.pre.threeBet + Math.max(0, raiseCount - 1) * 0.07 + (raiseCount >= 2 ? 0.06 : 0) + (raiseCount >= 3 ? 0.06 : 0)
+      - adapt * raiserLoose * 0.09;
     const canValueRaise = legal.canRaise && strengthHat >= valueThresh;
     const valueRaiseChance = P.pre.threeBetChance * (raiseCount === 1 ? 1 : raiseCount === 2 ? 0.65 : 0.32);
+    const bluffTableMult = clamp(0.75 + (table.preFoldToRaise - 0.5) * 1.5 + (raiserFold - 0.5) * 0.8, 0.35, 1.8);
     const bluffRaiseChance = legal.canRaise && raiseCount === 1 && !P.station && legal.maxRaiseTo > legal.fullMinRaiseTo
-      ? P.post.bluff * (ctx.ip ? 0.34 : 0.2) * (1 + (1 - ctx.skill) * 0.4) : 0;
+      ? P.post.bluff * (ctx.ip ? 0.34 : 0.2) * (1 + (1 - ctx.skill) * 0.4) * (1 + adapt * (bluffTableMult - 1)) : 0;
     if (canValueRaise && ctx.rand() < valueRaiseChance && ctx.rand() >= (P.post.slowplay || 0) * 0.22) {
       return sizePreflopRaise(ctx);
     }
@@ -704,7 +957,8 @@
     if (legal.toCall > 0) {
       const cheap = legal.toCall <= Math.max(1, Math.floor(bb / 2));
       const price = potOdds + P.post.callPad - (cheap ? 0.07 : 0);
-      const callThresh = P.pre.callRaise + Math.max(0, raiseCount - 1) * 0.075 - (cheap ? 0.10 : 0);
+      const callThresh = P.pre.callRaise + Math.max(0, raiseCount - 1) * 0.075 - (cheap ? 0.10 : 0)
+        - adapt * raiserLoose * 0.09;
       const allInPressure = legal.callAmount >= ctx.stack * 0.85;
       if (strengthHat >= callThresh && (eqHat >= price - 0.015 || P.station || raiseCount === 1 && !allInPressure)) return { type: "call" };
       if (allInPressure && (strengthHat >= P.pre.callAllIn || eqHat >= potOdds + 0.045)) return { type: "call" };
@@ -717,27 +971,49 @@
   function decidePostflop(ctx) {
     const { P, legal, me, game, bb, pot, streetIdx, eqHat, potOdds, raises, nOpp } = ctx;
     const multi = Math.max(0, nOpp - 1);
-    let valueThresh = clamp(P.post.valueBet + 0.055 * multi, 0.44, 0.84);
-    let raiseThresh = clamp(P.post.raiseValue + 0.055 * multi, 0.52, 0.90);
+    const adapt = ctx.adapt || 0;
+    const table = ctx.tableRead || { postFold: 0.5, aggrFreq: 0.35, postAggFreq: 0.35 };
+    const foldFactor = clamp((table.postFold - 0.5) * 2.2, -1, 1);
+    const aggroFactor = clamp((table.aggrFreq - 0.38) * 2.4, -1, 1);
+    const adaptiveBluffMult = clamp(1 + adapt * foldFactor * 0.85, 0.35, 1.9);
+    let valueThresh = clamp(P.post.valueBet + 0.055 * multi, 0.44, 0.84) + adapt * foldFactor * 0.035;
+    let raiseThresh = clamp(P.post.raiseValue + 0.055 * multi, 0.52, 0.90) + adapt * foldFactor * 0.03;
     let bluffRate = P.post.bluff;
-    let callPad = P.post.callPad;
+    let bluffScale = 1;
+    let callPad = P.post.callPad + adapt * (foldFactor * 0.025 - aggroFactor * 0.04);
+    const readBySeat = new Map((ctx.oppReads || []).map((d) => [d.seat, d]));
     // Exploitative profiles read the table.
     if (P.exploitative || P.bully) {
       const opps = ctx.opps;
-      const stations = opps.filter((o) => o.strategyId === "station" || o.strategyId === "fish").length;
-      const nits = opps.filter((o) => o.strategyId === "rock" || o.strategyId === "professor").length;
-      const aggros = opps.filter((o) => ["maniac", "lag", "bully"].includes(o.strategyId)).length;
-      if (stations) { valueThresh -= 0.035; bluffRate *= 0.55; }
-      if (nits) bluffRate *= 1.3;
+      const stations = opps.filter((o) => ["station", "fish", "tourist"].includes(o.strategyId)).length;
+      const nits = opps.filter((o) => ["rock", "professor", "textbook"].includes(o.strategyId)).length;
+      const aggros = opps.filter((o) => ["maniac", "lag", "bully", "gambler", "wildcard", "bluffer"].includes(o.strategyId)).length;
+      if (stations) { valueThresh -= 0.035; bluffScale *= 0.55; }
+      if (nits) bluffScale *= 1.3;
       if (aggros) callPad -= 0.035;
       if (P.bully) {
         const avg = activePlayers(game).reduce((a, p) => a + p.stack, 0) / Math.max(1, activePlayers(game).length);
-        if (me.stack > avg * 1.25) bluffRate *= 1.25;
+        if (me.stack > avg * 1.25) bluffScale *= 1.25;
+        const softTarget = opps.some((o) => {
+          const d = readBySeat.get(o.seat);
+          return (d && d.metrics.postFold > 0.56) || o.stack < bb * 18;
+        });
+        if (softTarget) { bluffScale *= 1.18; valueThresh -= 0.02; }
       }
     }
+    bluffRate *= bluffScale * adaptiveBluffMult;
+    bluffScale *= adaptiveBluffMult;
     if (legal.toCall > 0) {
       const pressure = (raises >= 2 ? 0.065 : raises >= 1 ? 0.035 : 0) + (legal.callAmount > pot * 0.8 ? 0.025 : 0);
-      const required = potOdds + callPad + (1 - ctx.skill) * 0.025 + pressure * (P.station ? 0.2 : 1);
+      let required = potOdds + callPad + (1 - ctx.skill) * 0.025 + pressure * (P.station ? 0.2 : 1);
+      if (raises >= 1) {
+        const aggressor = readBySeat.get(game.handAggressorSeat) || null;
+        if (aggressor) {
+          const aggAgg = clamp((aggressor.metrics.postAggFreq - 0.35) * 1.8, -0.45, 0.6);
+          const aggFold = clamp((aggressor.metrics.postFold - 0.5) * 1.5, -0.4, 0.6);
+          required += adapt * (aggFold * 0.03 - aggAgg * 0.055);
+        }
+      }
       const strong = eqHat >= raiseThresh + (raises >= 1 ? 0.05 : 0);
       const hugeBet = legal.callAmount >= ctx.stack * 0.85;
       const valueRaiseChance = P.post.raiseChance * (raises === 0 ? 1 : raises === 1 ? 0.68 : 0.3);
@@ -746,7 +1022,9 @@
         if (!trap) return makeRaise(game, ctx, sizePostRaise(ctx, P.post.sizing, false));
       }
       if (legal.canRaise && !strong && raises <= 1 && nOpp <= 2 && !legal.raiseIsAllInOnly) {
-        const bluffRaise = bluffRate * 0.26 * (ctx.ip ? 1.2 : 0.75) * (streetIdx === 3 ? 0.55 : 1);
+        const aggressor = raises === 1 ? readBySeat.get(game.handAggressorSeat) || null : null;
+        const foldEq = aggressor ? clamp(0.7 + (aggressor.metrics.postFold - 0.5) * 1.6 + foldFactor * 0.25, 0.35, 1.8) : 1;
+        const bluffRaise = bluffRate * 0.26 * (ctx.ip ? 1.2 : 0.75) * (streetIdx === 3 ? 0.55 : 1) * (1 + adapt * (foldEq - 1));
         if (!hugeBet && ctx.rand() < bluffRaise) return makeRaise(game, ctx, sizePostRaise(ctx, P.post.sizing * 0.95, true));
       }
       if (eqHat >= required) return { type: "call" };
@@ -770,8 +1048,8 @@
     }
     let bluffChance;
     const isAggressor = game.handAggressorSeat === me.seat;
-    if (raises === 0 && streetIdx === 1 && isAggressor) bluffChance = P.post.cbet;
-    else if (raises === 0 && streetIdx >= 2 && isAggressor) bluffChance = P.post.barrel * (streetIdx === 2 ? 1 : 0.72);
+    if (raises === 0 && streetIdx === 1 && isAggressor) bluffChance = P.post.cbet * bluffScale;
+    else if (raises === 0 && streetIdx >= 2 && isAggressor) bluffChance = P.post.barrel * bluffScale * (streetIdx === 2 ? 1 : 0.72);
     else bluffChance = bluffRate * (streetIdx === 3 ? 1.05 : 1);
     if (raises === 0 && !isAggressor && streetIdx >= 2 && nOpp === 1) bluffChance = Math.max(bluffChance, bluffRate * 0.85);
     bluffChance *= ctx.ip ? 1.14 : 0.82;
@@ -820,6 +1098,7 @@
       stack, eliminated: false, finishPlace: null,
       holeCards: [], inHand: false, folded: false, allIn: false, bet: 0, contributed: 0,
       hasActed: false, actedAtBet: 0, showCards: false, lastAction: null, speech: null,
+      vpipThisHand: false, pfrThisHand: false,
       handStartStack: stack, rebuyCount: 0, net: 0, stats: freshStats(),
     };
   }
@@ -837,6 +1116,7 @@
       phase: "lobby", street: "preflop", community: [], deck: [], currentBet: 0, minRaise: cfg.bb,
       raisesThisStreet: 0, limpCountThisStreet: 0, actingSeat: null, handAggressorSeat: null,
       inHandCount: 0, log: [], logSeq: 0, history: [], handResult: null,
+      reads: players.map(() => freshRead()),
       showdownHands: {}, over: null, careerHandCounted: false, careerGameCounted: false,
       createdAt: Date.now(), updatedAt: Date.now(),
     };
@@ -849,6 +1129,7 @@
     if (game.over) return false;
     const active = activePlayers(game);
     if (active.length < 2) return false;
+    ensureReads(game);
     const cfg = game.config;
     // Blind level progression for tournaments.
     if (game.handNumber > 0 && game.mode === "tournament" && cfg.blindIncreaseEvery > 0) {
@@ -881,9 +1162,11 @@
     for (const p of game.players) {
       p.holeCards = []; p.inHand = false; p.folded = false; p.allIn = false; p.bet = 0; p.contributed = 0;
       p.hasActed = false; p.actedAtBet = 0; p.showCards = false; p.lastAction = null; p.speech = null;
+      p.vpipThisHand = false; p.pfrThisHand = false;
     }
     for (const p of active) {
       p.inHand = true; p.handStartStack = p.stack;
+      readOf(game, p.seat).hands++;
     }
     // Deal two cards to each player.
     for (let round = 0; round < 2; round++) {
@@ -941,6 +1224,7 @@
     const legal = getLegalActions(game, seat);
     const P = me.isHuman ? null : (PROFILES[me.strategyId] || PROFILES.tag);
     const type = action && action.type;
+    const raisesBefore = game.raisesThisStreet;
     let event = "action";
     let quipEvent = "call";
     if (type === "fold") {
@@ -1007,6 +1291,7 @@
     } else {
       return { ok: false, error: "Unknown action" };
     }
+    recordActionRead(game, me, type, legal, raisesBefore);
     if (me.speech && game.config.tableTalk && !me.isHuman) me.speech = null;
     if (P && game.config.tableTalk && Math.random() < 0.24) {
       const q = sampleQuip(P, quipEvent, seat);
@@ -1144,6 +1429,9 @@
       if (result.type === "showdown" && !p.folded) {
         st.showdowns++;
         if (won > 0) st.showdownWins++;
+        const rd = readOf(game, p.seat);
+        rd.showdowns++;
+        if (won > 0) rd.showdownWins++;
       }
     }
     result.deltas = deltas;
@@ -1293,7 +1581,12 @@
       if (!["hand", "runout", "settled", "gameover"].includes(game.phase)) return null;
       game.config = normalizeConfig(game.config);
       game.mode = game.config.mode;
-      game.players.forEach((p) => { if (!p.stats) p.stats = freshStats(); });
+      game.players.forEach((p) => {
+        if (!p.stats) p.stats = freshStats();
+        p.vpipThisHand = !!p.vpipThisHand;
+        p.pfrThisHand = !!p.pfrThisHand;
+      });
+      ensureReads(game);
       if (!Array.isArray(game.log)) game.log = [];
       if (!Array.isArray(game.history)) game.history = [];
       if (!Array.isArray(game.community)) game.community = [];
@@ -1310,7 +1603,7 @@
     normalizeConfig, createGame, startNextHand, getLegalActions, decideAI, applyAction,
     dealRunoutStep, getNextActor, livePlayers, activePlayers, inHandPlayers, totalContributions,
     nextActiveSeat, isInPosition, formatChips, serialize, deserialize, ordinal, freshStats, logEvent,
-    _test: { buildPots, settleShowdown, settleFold },
+    _test: { buildPots, settleShowdown, settleFold, freshRead, ensureReads, readOf, readMetrics, opponentReadSummary, profileAdapt },
   };
   global.PokerEngine = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
