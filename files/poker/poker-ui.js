@@ -128,6 +128,7 @@
     lastPanelKey: null,
     prevBets: [],
     renderedBets: [],
+    stageLayout: null,
     lobbyOptionsOpen: false,
     lastPotKey: null,
     lastStreetKey: null,
@@ -954,7 +955,7 @@
       const [dx, dy] = dealerPos(posMap[game.buttonSeat][0], posMap[game.buttonSeat][1]);
       const bpos = posMap[game.buttonSeat];
       const dealerSide = bpos[0] < 45 ? "left" : bpos[0] > 55 ? "right" : "top";
-      dealerHtml = `<div class="pk-dealer-chip" data-side="${dealerSide}" style="left:${dx}%;top:${dy}%" title="Dealer button">D</div>`;
+      dealerHtml = `<div class="pk-dealer-chip" data-seat="${game.buttonSeat}" data-pos-x="${dx}" data-pos-y="${dy}" data-side="${dealerSide}" style="left:${dx}%;top:${dy}%" title="Dealer button">D</div>`;
     }
     // Current street bets
     let betsHtml = "";
@@ -970,7 +971,7 @@
         ui.betSeen.add(betSig);
         renderedBets.push({ hand: game.handNumber, street: game.street, seat: p.seat, amount: p.bet, bx, by });
         const betSide = p.isHuman ? "human" : pos[0] < 45 ? "left" : pos[0] > 55 ? "right" : "top";
-        betsHtml += `<div class="pk-bet${newBet ? " pk-bet--new" : ""}" data-side="${betSide}" style="--from-x:${pos[0]}%;--from-y:${pos[1]}%;--to-x:${bx}%;--to-y:${by}%;left:${bx}%;top:${by}%">${chipPileHTML(p.bet, { className: "pk-chip-pile--bet" })}<span class="pk-bet-amount">${fmt(p.bet)}</span></div>`;
+        betsHtml += `<div class="pk-bet${newBet ? " pk-bet--new" : ""}" data-seat="${p.seat}" data-side="${betSide}" style="--from-x:${pos[0]}%;--from-y:${pos[1]}%;--to-x:${bx}%;--to-y:${by}%;left:${bx}%;top:${by}%">${chipPileHTML(p.bet, { className: "pk-chip-pile--bet" })}<span class="pk-bet-amount">${fmt(p.bet)}</span></div>`;
       }
     }
     ui.renderedBets = renderedBets;
@@ -1016,7 +1017,7 @@
           const pos = posMap[seat];
           if (!amt || !pos) continue;
           if (!ui.suppressAnimOnce) {
-            payoutHtml += `<div class="pk-payout" style="--from-x:50%;--from-y:47.5%;--to-x:${pos[0]}%;--to-y:${pos[1]}%;--pay-delay:${payBase + payIndex * 100}ms" aria-hidden="true">${chipPileHTML(amt, { className: "pk-chip-pile--payout" })}<span>+${fmt(amt)}</span></div>`;
+            payoutHtml += `<div class="pk-payout" data-seat="${seat}" style="--from-x:50%;--from-y:47.5%;--to-x:${pos[0]}%;--to-y:${pos[1]}%;--pay-delay:${payBase + payIndex * 100}ms" aria-hidden="true">${chipPileHTML(amt, { className: "pk-chip-pile--payout" })}<span>+${fmt(amt)}</span></div>`;
           }
           payIndex++;
         }
@@ -1041,65 +1042,155 @@
     if (!stage || !svg) return;
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
+    const sr = stage.getBoundingClientRect();
+    const ox = sr.left + stage.clientLeft, oy = sr.top + stage.clientTop;
+    const compact = stage.classList.contains("pk-table-stage--compact");
     svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-    const CX = 50, CY = 48, RX = 0.27 * w, RY = 0.25 * h;
-    const cx = 0.5 * w, cy = 0.48 * h;
-    const fmt = (n) => n.toFixed(1);
-    const pt = (a) => [cx + RX * Math.cos(a), cy + RY * Math.sin(a)];
-    const arrow = (a) => {
-      const p = pt(a);
-      const tx = -RX * Math.sin(a), ty = RY * Math.cos(a);
-      const len = Math.hypot(tx, ty) || 1;
-      const ux = tx / len, uy = ty / len;
-      const nx = -uy, ny = ux;
-      const tipX = p[0] + ux * 2, tipY = p[1] + uy * 2;
-      const baseX = p[0] - ux * 9, baseY = p[1] - uy * 9;
-      const w1x = baseX + nx * 4.5, w1y = baseY + ny * 4.5;
-      const w2x = baseX - nx * 4.5, w2y = baseY - ny * 4.5;
-      return `M${fmt(tipX)} ${fmt(tipY)} L${fmt(w1x)} ${fmt(w1y)} L${fmt(w2x)} ${fmt(w2y)} Z`;
-    };
-    const arc = (a1, a2) => {
-      const p1 = pt(a1), p2 = pt(a2);
-      const delta = (a2 - a1 + Math.PI * 2) % (Math.PI * 2);
-      const large = delta > Math.PI ? 1 : 0;
-      return `M${fmt(p1[0])} ${fmt(p1[1])} A${fmt(RX)} ${fmt(RY)} 0 ${large} 1 ${fmt(p2[0])} ${fmt(p2[1])}`;
-    };
-    const deg = (d) => d * Math.PI / 180;
-    let html = "";
-    for (const [a1, a2] of [[deg(205), deg(335)], [deg(25), deg(155)]]) {
-      html += `<path class="pk-flow-base" d="${arc(a1, a2)}"/><path class="pk-flow-head" d="${arrow(a2)}"/>`;
+    if (game.phase !== "hand") {
+      svg.innerHTML = "";
+      return;
     }
-    if (game.phase === "hand" && game.actingSeat != null) {
-      const players = visibleTablePlayers(game);
-      const positions = seatPositionsFor(players.length - 1);
-      const posMap = {};
-      players.forEach((p, i) => { posMap[p.seat] = positions[i] || [50, 50]; });
-      const angleFor = (pos) => Math.atan2((pos[1] - CY) * h / 100, (pos[0] - CX) * w / 100);
-      const activePos = posMap[game.actingSeat];
-      if (activePos) {
-        const endA = angleFor(activePos);
-        const lastSeat = lastActorSeatFor(game);
-        const lastPos = lastSeat != null ? posMap[lastSeat] : null;
-        if (lastPos && lastSeat !== game.actingSeat) {
-          const startA = angleFor(lastPos);
-          const delta = (endA - startA + Math.PI * 2) % (Math.PI * 2);
-          if (delta > 0.05) {
-            html += `<path class="pk-flow-active" pathLength="100" d="${arc(startA, startA + delta)}"/><path class="pk-flow-active-head" d="${arrow(startA + delta)}"/>`;
-            const sp = pt(startA);
-            html += `<circle class="pk-flow-last-dot" cx="${fmt(sp[0])}" cy="${fmt(sp[1])}" r="3.2"/>`;
-          }
+    const cx = 0.5 * w;
+    const centerEl = stage.querySelector(".pk-center");
+    const centerBox = centerEl ? rectInStage(centerEl, ox, oy) : null;
+    const cy = centerBox ? centerBox.cy : 0.48 * h;
+    const fmt = (n) => n.toFixed(1);
+    const seatBoxes = new Map();
+    const anchorBoxes = new Map();
+    for (const seat of stage.querySelectorAll(".pk-seat")) {
+      if (seat.dataset.seat == null) continue;
+      const key = String(seat.dataset.seat);
+      seatBoxes.set(key, rectInStage(seat, ox, oy));
+      const body = seat.querySelector(".pk-seat-body");
+      anchorBoxes.set(key, body && isShown(body) ? rectInStage(body, ox, oy) : seatBoxes.get(key));
+    }
+    const tablePlayers = visibleTablePlayers(game).filter((p) => seatBoxes.has(String(p.seat)));
+    if (tablePlayers.length < 2) {
+      svg.innerHTML = "";
+      return;
+    }
+    const boundaryPoint = (box, tx, ty, pad) => {
+      const dx = tx - box.cx, dy = ty - box.cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len;
+      const hw = box.w / 2 + pad, hh = box.h / 2 + pad;
+      const kx = Math.abs(ux) > 1e-4 ? hw / Math.abs(ux) : Infinity;
+      const ky = Math.abs(uy) > 1e-4 ? hh / Math.abs(uy) : Infinity;
+      const k = Math.min(kx, ky);
+      return { x: box.cx + ux * k, y: box.cy + uy * k };
+    };
+    const segHitsBox = (x1, y1, x2, y2, box, pad) => {
+      const dx = x2 - x1, dy = y2 - y1;
+      const p = [-dx, dx, -dy, dy];
+      const q = [x1 - (box.l - pad), (box.r + pad) - x1, y1 - (box.t - pad), (box.b + pad) - y1];
+      let t0 = 0, t1 = 1;
+      for (let i = 0; i < 4; i++) {
+        if (Math.abs(p[i]) < 1e-6) {
+          if (q[i] < 0) return false;
+          continue;
+        }
+        const r = q[i] / p[i];
+        if (p[i] < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
         } else {
-          const startA = endA - Math.PI * 0.36;
-          html += `<path class="pk-flow-active" pathLength="100" d="${arc(startA, endA)}"/><path class="pk-flow-active-head" d="${arrow(endA)}"/>`;
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
         }
       }
+      return t0 <= t1;
+    };
+    const curveFor = (seatA, seatB) => {
+      const bodyA = anchorBoxes.get(String(seatA)), bodyB = anchorBoxes.get(String(seatB));
+      const a = seatBoxes.get(String(seatA)), b = seatBoxes.get(String(seatB));
+      if (!a || !b || !bodyA || !bodyB) return null;
+      const start = boundaryPoint(bodyA, bodyB.cx, bodyB.cy, 3);
+      const end = boundaryPoint(bodyB, bodyA.cx, bodyA.cy, 3);
+      let blocked = centerBox ? segHitsBox(start.x, start.y, end.x, end.y, centerBox, 5) : false;
+      if (!blocked) {
+        for (const [key, box] of seatBoxes) {
+          if (key === String(seatA) || key === String(seatB)) continue;
+          if (segHitsBox(start.x, start.y, end.x, end.y, box, 3)) { blocked = true; break; }
+        }
+      }
+      if (!blocked) return { start, end, control: null };
+      // Across the table: bend the arrow clockwise around the center.
+      const mx = (a.cx + b.cx) / 2, my = (a.cy + b.cy) / 2;
+      const dx = b.cx - a.cx, dy = b.cy - a.cy;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = dy / dist, ny = -dx / dist;
+      let bow = dist * 0.30;
+      if (centerBox) {
+        const rx = centerBox.cx - mx, ry = centerBox.cy - my;
+        const halfExtent = (centerBox.w / 2) * Math.abs(nx) + (centerBox.h / 2) * Math.abs(ny);
+        bow = Math.max(bow, (rx * nx + ry * ny + halfExtent + 8) * 2);
+      }
+      const tx = nx > 0.001 ? (w - 4 - mx) / nx : nx < -0.001 ? (4 - mx) / nx : Infinity;
+      const ty = ny > 0.001 ? (h - 4 - my) / ny : ny < -0.001 ? (4 - my) / ny : Infinity;
+      const maxOff = Math.min(tx, ty);
+      if (Number.isFinite(maxOff) && maxOff > 0) bow = Math.min(bow, maxOff * 2);
+      const control = { x: mx + nx * bow, y: my + ny * bow };
+      return { start: boundaryPoint(a, control.x, control.y, 3), control, end: boundaryPoint(b, control.x, control.y, 3) };
+    };
+    const pathFor = (c) => c.control
+      ? `M${fmt(c.start.x)} ${fmt(c.start.y)} Q${fmt(c.control.x)} ${fmt(c.control.y)} ${fmt(c.end.x)} ${fmt(c.end.y)}`
+      : `M${fmt(c.start.x)} ${fmt(c.start.y)} L${fmt(c.end.x)} ${fmt(c.end.y)}`;
+    const headFor = (c) => {
+      const dx = c.end.x - (c.control ? c.control.x : c.start.x);
+      const dy = c.end.y - (c.control ? c.control.y : c.start.y);
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len;
+      const nx = -uy, ny = ux;
+      const size = compact ? 6.8 : 7.8;
+      const half = size * 0.46;
+      const tipX = c.end.x + ux * 1.2, tipY = c.end.y + uy * 1.2;
+      const baseX = c.end.x - ux * (size - 1.2), baseY = c.end.y - uy * (size - 1.2);
+      return `M${fmt(tipX)} ${fmt(tipY)} L${fmt(baseX + nx * half)} ${fmt(baseY + ny * half)} L${fmt(baseX - nx * half)} ${fmt(baseY - ny * half)} Z`;
+    };
+    const edges = [];
+    for (let i = 0; i < tablePlayers.length; i++) {
+      const from = tablePlayers[i].seat, to = tablePlayers[(i + 1) % tablePlayers.length].seat;
+      const curve = curveFor(from, to);
+      if (curve) edges.push({ from, to, ...curve });
     }
+    const lastSeat = lastActorSeatFor(game);
+    const actingSeat = game.actingSeat;
+    let activeIdx = -1;
+    let activeExtra = null;
+    let activeHasLast = false;
+    if (lastSeat != null && actingSeat != null && lastSeat !== actingSeat) {
+      activeIdx = edges.findIndex((e) => e.from === lastSeat && e.to === actingSeat);
+      if (activeIdx >= 0) {
+        activeHasLast = true;
+      } else {
+        const c = curveFor(lastSeat, actingSeat);
+        if (c) activeExtra = { ...c, from: lastSeat, to: actingSeat };
+      }
+    }
+    if (activeIdx < 0 && !activeExtra && actingSeat != null) {
+      activeIdx = edges.findIndex((e) => e.to === actingSeat);
+    }
+    let html = "";
+    edges.forEach((edge, i) => {
+      if (i === activeIdx) return;
+      html += `<path class="pk-flow-base" d="${pathFor(edge)}"/><path class="pk-flow-head" d="${headFor(edge)}"/>`;
+    });
+    const drawActive = (edge, markStart) => {
+      html += `<path class="pk-flow-active" pathLength="100" d="${pathFor(edge)}"/><path class="pk-flow-active-head" d="${headFor(edge)}"/>`;
+      if (markStart) {
+        html += `<circle class="pk-flow-last-dot" cx="${fmt(edge.start.x)}" cy="${fmt(edge.start.y)}" r="${compact ? 2.8 : 3.2}"/>`;
+      }
+    };
+    if (activeIdx >= 0) drawActive(edges[activeIdx], activeHasLast);
+    if (activeExtra) drawActive(activeExtra, true);
     svg.innerHTML = html;
   }
 
   function renderChipCollect(prevBets, nextBets, game) {
     if (!prevBets || !prevBets.length) return "";
     const bySeat = new Map((nextBets || []).map((b) => [b.seat, b]));
+    const tx = ui.stageLayout ? ui.stageLayout.targetPctX.toFixed(4) : "50";
+    const ty = ui.stageLayout ? ui.stageLayout.targetPctY.toFixed(4) : "47.5";
     let html = "", index = 0;
     for (const pb of prevBets) {
       if (pb.hand !== game.handNumber) continue;
@@ -1107,10 +1198,318 @@
       if (cur && cur.street === pb.street && cur.amount >= pb.amount) continue;
       const pile = chipPileHTML(pb.amount, { className: "pk-chip-pile--moving" });
       if (!pile) continue;
-      html += `<div class="pk-chip-fly" style="--from-x:${pb.bx}%;--from-y:${pb.by}%;--to-x:50%;--to-y:47.5%;--collect-delay:${index * 45}ms" aria-hidden="true">${pile}</div>`;
+      html += `<div class="pk-chip-fly" style="--from-x:${pb.bx}%;--from-y:${pb.by}%;--to-x:${tx}%;--to-y:${ty}%;--collect-delay:${index * 45}ms" aria-hidden="true">${pile}</div>`;
       index++;
     }
     return html;
+  }
+
+  // ---------- responsive table layout ----------
+  function rectInStage(el, ox, oy) {
+    const r = el.getBoundingClientRect();
+    return { l: r.left - ox, t: r.top - oy, r: r.right - ox, b: r.bottom - oy, w: r.width, h: r.height, cx: (r.left + r.right) / 2 - ox, cy: (r.top + r.bottom) / 2 - oy };
+  }
+  function unionBoxes(boxes) {
+    if (!boxes.length) return null;
+    const l = Math.min(...boxes.map((b) => b.l));
+    const t = Math.min(...boxes.map((b) => b.t));
+    const r = Math.max(...boxes.map((b) => b.r));
+    const b = Math.max(...boxes.map((b) => b.b));
+    return { l, t, r, b, w: r - l, h: b - t, cx: (l + r) / 2, cy: (t + b) / 2 };
+  }
+  function boxForPoint(x, y, w, h) {
+    return { l: x - w / 2, t: y - h / 2, r: x + w / 2, b: y + h / 2, w, h, cx: x, cy: y };
+  }
+  function boxesOverlap(a, b, pad) {
+    const p = pad || 0;
+    return a.l < b.r + p && a.r > b.l - p && a.t < b.b + p && a.b > b.t - p;
+  }
+  function isShown(el) {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity) > 0.02 && r.width > 0.5 && r.height > 0.5;
+  }
+  function seatVisualBox(seat, ox, oy) {
+    const boxes = [];
+    for (const sel of [".pk-seat-cards", ".pk-seat-body", ".pk-action-badge", ".pk-speech"]) {
+      const el = seat.querySelector(sel);
+      if (isShown(el)) boxes.push(rectInStage(el, ox, oy));
+    }
+    return unionBoxes(boxes) || rectInStage(seat, ox, oy);
+  }
+  function tableLayoutMode(w, h) {
+    if (w / h >= 1.18) return h < 390 ? "landscape" : "regular";
+    return w < 370 || h < 520 ? "portrait" : "regular";
+  }
+  function compactRoles(n, mode) {
+    if (mode === "portrait") {
+      if (n <= 3) return { top: n, side: 0 };
+      return { top: n === 4 ? 2 : 3, side: 2 };
+    }
+    if (n === 1) return { top: 1, side: 0 };
+    if (n === 2) return { top: 0, side: 2 };
+    if (n === 3) return { top: 1, side: 2 };
+    if (n === 4) return { top: 2, side: 2 };
+    return { top: 3, side: 2 };
+  }
+  function topRowCenters(count, w, seatW) {
+    if (count <= 0) return [];
+    if (count === 1) return [w / 2];
+    if (count === 2) return [w * 0.30, w * 0.70];
+    const x0 = Math.max(seatW / 2 + 2, w * 0.16);
+    return [x0, w / 2, w - x0];
+  }
+  function pctOf(v, total) { return (v / total) * 100; }
+  function setBetDom(bet, x, y, c, w, h) {
+    const bx = pctOf(x, w), by = pctOf(y, h);
+    bet.style.left = bx.toFixed(4) + "%";
+    bet.style.top = by.toFixed(4) + "%";
+    bet.style.setProperty("--from-x", pctOf(c.x, w).toFixed(4) + "%");
+    bet.style.setProperty("--from-y", pctOf(c.y, h).toFixed(4) + "%");
+    bet.style.setProperty("--to-x", bx.toFixed(4) + "%");
+    bet.style.setProperty("--to-y", by.toFixed(4) + "%");
+    bet.style.margin = "0";
+    return { bx, by };
+  }
+  function placeRegularBets(stage, centers, ox, oy, w, h) {
+    const seatBoxes = [...stage.querySelectorAll(".pk-seat")].map((seat) => ({ key: String(seat.dataset.seat), box: seatVisualBox(seat, ox, oy) }));
+    const centerEl = stage.querySelector(".pk-center");
+    const centerBoxes = [];
+    if (centerEl) {
+      for (const sel of [".pk-pot-pill", ".pk-side-pots", ".pk-community", ".pk-street-tag"]) {
+        const el = centerEl.querySelector(sel);
+        if (isShown(el)) centerBoxes.push(rectInStage(el, ox, oy));
+      }
+      if (!centerBoxes.length) centerBoxes.push(rectInStage(centerEl, ox, oy));
+    }
+    const centerUnion = unionBoxes(centerBoxes) || { cx: w / 2, cy: h * 0.475 };
+    const placed = [];
+    const betPos = new Map();
+    for (const bet of stage.querySelectorAll(".pk-bet")) {
+      const key = String(bet.dataset.seat);
+      const c = centers.get(key);
+      if (!c) continue;
+      const bw = bet.offsetWidth || 40, bh = bet.offsetHeight || 20;
+      const ownBox = seatBoxes.find((s) => s.key === key)?.box || null;
+      const current = rectInStage(bet, ox, oy);
+      const dx0 = centerUnion.cx - c.x, dy0 = centerUnion.cy - c.y;
+      const len = Math.hypot(dx0, dy0) || 1;
+      const baseAngle = Math.atan2(dy0 / len, dx0 / len);
+      let chosen = null;
+      for (const off of [0, 0.26, -0.26, 0.52, -0.52, 0.78, -0.78, 1.05, -1.05]) {
+        const ux = Math.cos(baseAngle + off), uy = Math.sin(baseAngle + off);
+        let tStart = 0;
+        if (ownBox) {
+          const exL = ownBox.l - bw / 2 - 3, exR = ownBox.r + bw / 2 + 3;
+          const exT = ownBox.t - bh / 2 - 3, exB = ownBox.b + bh / 2 + 3;
+          const tx = ux > 0 ? (exR - c.x) / ux : ux < 0 ? (exL - c.x) / ux : Infinity;
+          const ty = uy > 0 ? (exB - c.y) / uy : uy < 0 ? (exT - c.y) / uy : Infinity;
+          tStart = Math.max(0, Math.min(tx, ty));
+        }
+        for (let t = tStart; t <= tStart + 90; t += 3) {
+          const x = c.x + ux * t, y = c.y + uy * t;
+          const box = boxForPoint(x, y, bw, bh);
+          if (box.l < 3 || box.r > w - 3 || box.t < 3 || box.b > h - 3) break;
+          if (ownBox && boxesOverlap(box, ownBox, 3)) continue;
+          if (seatBoxes.some((sb) => boxesOverlap(box, sb.box, 3))) continue;
+          if (centerBoxes.some((cb) => boxesOverlap(box, cb, 3))) continue;
+          if (placed.some((pb) => boxesOverlap(box, pb, 3))) continue;
+          chosen = { x, y };
+          break;
+        }
+        if (chosen) break;
+      }
+      if (!chosen) chosen = { x: current.cx, y: current.cy };
+      betPos.set(key, setBetDom(bet, chosen.x, chosen.y, c, w, h));
+      placed.push(boxForPoint(chosen.x, chosen.y, bw, bh));
+    }
+    return betPos;
+  }
+  function placeDealerChip(stage, centers, ox, oy, w, h, forceNearPot) {
+    const dealer = stage.querySelector(".pk-dealer-chip");
+    if (!dealer) return;
+    const dw = dealer.offsetWidth || 15, dh = dealer.offsetHeight || 15;
+    const obstacles = [];
+    for (const seat of stage.querySelectorAll(".pk-seat")) obstacles.push(seatVisualBox(seat, ox, oy));
+    for (const el of stage.querySelectorAll(".pk-center > *, .pk-bet")) if (isShown(el)) obstacles.push(rectInStage(el, ox, oy));
+    const current = rectInStage(dealer, ox, oy);
+    const curBox = boxForPoint(current.cx, current.cy, dw, dh);
+    const hits = obstacles.some((o) => boxesOverlap(curBox, o, 1));
+    const out = curBox.l < 1 || curBox.r > w - 1 || curBox.t < 1 || curBox.b > h - 1;
+    if (!forceNearPot && !hits && !out) return;
+    const pot = stage.querySelector(".pk-pot-pill");
+    const potBox = pot && isShown(pot) ? rectInStage(pot, ox, oy) : null;
+    const candidates = [];
+    if (potBox) {
+      candidates.push({ x: potBox.r + 4 + dw / 2, y: potBox.cy });
+      candidates.push({ x: potBox.l - 4 - dw / 2, y: potBox.cy });
+      candidates.push({ x: potBox.r + 4 + dw / 2, y: potBox.cy - potBox.h / 2 - dh / 2 - 2 });
+      candidates.push({ x: potBox.l - 4 - dw / 2, y: potBox.cy - potBox.h / 2 - dh / 2 - 2 });
+    }
+    for (const c of candidates) {
+      const box = boxForPoint(c.x, c.y, dw, dh);
+      if (box.l < 1 || box.r > w - 1 || box.t < 1 || box.b > h - 1) continue;
+      if (obstacles.some((o) => boxesOverlap(box, o, 1))) continue;
+      dealer.style.left = pctOf(c.x, w).toFixed(4) + "%";
+      dealer.style.top = pctOf(c.y, h).toFixed(4) + "%";
+      dealer.style.margin = "0";
+      return;
+    }
+    if (potBox) {
+      let x = potBox.r + 4 + dw / 2;
+      if (x + dw / 2 > w - 2) x = potBox.l - 4 - dw / 2;
+      x = Math.max(dw / 2 + 2, Math.min(w - dw / 2 - 2, x));
+      const y = Math.max(dh / 2 + 2, Math.min(h - dh / 2 - 2, potBox.cy));
+      dealer.style.left = pctOf(x, w).toFixed(4) + "%";
+      dealer.style.top = pctOf(y, h).toFixed(4) + "%";
+      dealer.style.margin = "0";
+    }
+  }
+  function syncRenderedBets(betPos) {
+    if (!betPos || !ui.renderedBets) return;
+    for (const rec of ui.renderedBets) {
+      const pos = betPos.get(String(rec.seat));
+      if (pos) { rec.bx = pos.bx; rec.by = pos.by; }
+    }
+  }
+  function layoutTableStage(game) {
+    const stage = VIEW.querySelector(".pk-table-stage");
+    if (!stage) { ui.stageLayout = null; return; }
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const sr = stage.getBoundingClientRect();
+    if (w < 60 || h < 60) { ui.stageLayout = null; return; }
+    const ox = sr.left + stage.clientLeft, oy = sr.top + stage.clientTop;
+    const mode = tableLayoutMode(w, h);
+    const compact = mode !== "regular";
+    const narrow = mode === "landscape" && w < 360;
+    stage.classList.toggle("pk-table-stage--compact", compact);
+    stage.classList.toggle("pk-table-stage--portrait", mode === "portrait");
+    stage.classList.toggle("pk-table-stage--landscape", mode === "landscape");
+    stage.classList.toggle("pk-table-stage--narrow", narrow);
+    const seats = [...stage.querySelectorAll(".pk-seat")];
+    const human = seats.find((s) => s.classList.contains("pk-seat--human")) || seats[0] || null;
+    const opps = seats.filter((s) => s !== human);
+    const center = stage.querySelector(".pk-center");
+    const pot = center ? center.querySelector(".pk-pot-pill") : null;
+    const centers = new Map();
+    const put = (seat, x, y, role) => {
+      if (!seat) return;
+      seat.style.left = pctOf(x, w).toFixed(4) + "%";
+      seat.style.top = pctOf(y, h).toFixed(4) + "%";
+      if (seat.dataset.seat != null) centers.set(String(seat.dataset.seat), { x, y, role, seat });
+    };
+    if (!compact) {
+      const positions = seatPositionsFor(opps.length);
+      seats.forEach((seat, idx) => {
+        const pos = positions[idx] || [50, 50];
+        put(seat, (pos[0] / 100) * w, (pos[1] / 100) * h, idx === 0 ? "human" : "regular");
+      });
+      if (center) { center.style.left = ""; center.style.top = ""; }
+      const dealer = stage.querySelector(".pk-dealer-chip");
+      if (dealer) {
+        if (dealer.dataset.posX != null) dealer.style.left = dealer.dataset.posX + "%";
+        if (dealer.dataset.posY != null) dealer.style.top = dealer.dataset.posY + "%";
+        dealer.style.margin = "";
+      }
+      const betPos = placeRegularBets(stage, centers, ox, oy, w, h);
+      syncRenderedBets(betPos);
+      placeDealerChip(stage, centers, ox, oy, w, h, false);
+    } else {
+      const seatW = Math.max(88, ...opps.map((s) => s.offsetWidth || 0));
+      const seatH = Math.max(60, ...opps.map((s) => s.offsetHeight || 0));
+      const humanW = human ? human.offsetWidth : 98;
+      const humanH = human ? human.offsetHeight : 80;
+      const centerH = center ? center.offsetHeight : 0;
+      const betEls = [...stage.querySelectorAll(".pk-bet")];
+      const betH = Math.max(narrow ? 17 : 18, ...betEls.map((el) => el.offsetHeight || 0));
+      const gap = 2;
+      const betBand = gap + betH + gap;
+      const topEdge = narrow ? 6 : 7;
+      const humanEdge = narrow ? 2 : 3;
+      const badgeGap = narrow ? 6 : 7;
+      const badgeOverhang = narrow ? 5 : 6;
+      const topBottom = topEdge + seatH;
+      const humanTop = h - humanEdge - humanH;
+      const topCy = topEdge + seatH / 2;
+      const humanCy = humanTop + humanH / 2;
+      const roles = compactRoles(opps.length, mode);
+      let topSeats, sideSeats;
+      if (roles.side === 2 && opps.length >= roles.top + 2) {
+        sideSeats = [opps[0], opps[1 + roles.top]];
+        topSeats = opps.slice(1, 1 + roles.top);
+      } else {
+        topSeats = opps.slice(0, roles.top);
+        sideSeats = [];
+      }
+      const sideH = sideSeats.length ? Math.max(...sideSeats.map((s) => s.offsetHeight || seatH)) : seatH;
+      const topXs = topRowCenters(roles.top, w, seatW);
+      const sideX = Math.max(seatW / 2 + 2, w * 0.13);
+      const sideXs = [sideX, w - sideX];
+      let centerTop, centerBottom, sideTop;
+      if (mode === "portrait") {
+        const minTop = topBottom + betBand;
+        let maxTop = humanTop - badgeGap - betH - gap - centerH;
+        if (sideSeats.length) maxTop = Math.min(maxTop, h - 2 - sideH - betBand - badgeOverhang - centerH);
+        centerTop = minTop + Math.max(0, maxTop - minTop) * 0.45;
+        centerBottom = centerTop + centerH;
+        sideTop = centerBottom + betBand + badgeOverhang;
+      } else {
+        const minTop = roles.top ? topBottom + betBand : 5;
+        const maxTop = humanTop - badgeGap - betH - gap - centerH;
+        centerTop = minTop + Math.max(0, maxTop - minTop) * 0.45;
+        if (maxTop > 4 && centerTop > maxTop) centerTop = maxTop;
+        centerBottom = centerTop + centerH;
+        sideTop = centerTop + Math.max((centerH - sideH) / 2, sideSeats.length ? badgeOverhang - gap : 0);
+        if (sideSeats.length) sideTop = Math.min(sideTop, h - 2 - sideH);
+      }
+      topSeats.forEach((seat, i) => put(seat, topXs[i], topEdge + (seat.offsetHeight || seatH) / 2, "top"));
+      sideSeats.forEach((seat, i) => put(seat, sideXs[i], sideTop + (seat.offsetHeight || sideH) / 2, "side"));
+      if (human) put(human, w / 2, humanCy, "human");
+      if (center) {
+        center.style.left = "50%";
+        center.style.top = (centerTop + centerH / 2).toFixed(2) + "px";
+      }
+      const betPos = new Map();
+      for (const bet of betEls) {
+        const key = String(bet.dataset.seat);
+        const c = centers.get(key);
+        if (!c) continue;
+        let x = c.x, y = c.y;
+        if (c.role === "top") {
+          y = topBottom + gap + betH / 2;
+        } else if (c.role === "side") {
+          if (mode === "portrait") {
+            y = centerBottom + gap + betH / 2;
+          } else {
+            const sh = c.seat.offsetHeight || sideH;
+            y = sideTop + sh + gap + betH / 2;
+            if (y + betH / 2 > h - 2) y = Math.max(topEdge + betH / 2, sideTop - gap - betH / 2);
+          }
+        } else if (c.role === "human") {
+          y = humanTop - badgeGap - betH / 2;
+        }
+        betPos.set(key, setBetDom(bet, x, y, c, w, h));
+      }
+      syncRenderedBets(betPos);
+      placeDealerChip(stage, centers, ox, oy, w, h, true);
+    }
+    const potBox = pot && isShown(pot) ? rectInStage(pot, ox, oy) : null;
+    const target = potBox ? { x: potBox.cx, y: potBox.cy } : { x: w / 2, y: h * 0.475 };
+    ui.stageLayout = {
+      w, h,
+      targetX: target.x, targetY: target.y,
+      targetPctX: pctOf(target.x, w), targetPctY: pctOf(target.y, h),
+      centers,
+    };
+    for (const el of stage.querySelectorAll(".pk-payout")) {
+      const c = centers.get(String(el.dataset.seat));
+      if (!c) continue;
+      el.style.setProperty("--from-x", ui.stageLayout.targetPctX.toFixed(4) + "%");
+      el.style.setProperty("--from-y", ui.stageLayout.targetPctY.toFixed(4) + "%");
+      el.style.setProperty("--to-x", pctOf(c.x, w).toFixed(4) + "%");
+      el.style.setProperty("--to-y", pctOf(c.y, h).toFixed(4) + "%");
+    }
   }
 
   function actionBadgeLabelForButton(game, legal, amount) {
@@ -1556,10 +1955,14 @@
       </div>
     </div>`;
     ui.liveAction = null;
+    layoutTableStage(game);
     if (typeof ResizeObserver !== "undefined") {
       if (!flowObserver) {
         flowObserver = new ResizeObserver(() => {
-          if (ui.view === "table" && ui.game && ui.game.phase !== "gameover") drawFlowOverlay(ui.game);
+          if (ui.view === "table" && ui.game && ui.game.phase !== "gameover") {
+            layoutTableStage(ui.game);
+            drawFlowOverlay(ui.game);
+          }
         });
       }
       flowObserver.disconnect();
@@ -2207,13 +2610,26 @@
   root.addEventListener("input", onRootInput);
   root.addEventListener("change", onRootChange);
   document.addEventListener("keydown", onKeydown);
-  window.addEventListener("pagechromechange", renderTopbar);
+  window.addEventListener("pagechromechange", () => {
+    renderTopbar();
+    if (ui.view === "table" && ui.game && ui.game.phase !== "gameover") {
+      requestAnimationFrame(() => {
+        if (ui.view === "table" && ui.game && ui.game.phase !== "gameover") {
+          layoutTableStage(ui.game);
+          drawFlowOverlay(ui.game);
+        }
+      });
+    }
+  });
   window.addEventListener("resize", () => {
     if (ui.sideDrawer && window.innerWidth > 1120) {
       ui.sideDrawer = false;
       renderModal();
     }
-    if (ui.view === "table" && ui.game && ui.game.phase !== "gameover") drawFlowOverlay(ui.game);
+    if (ui.view === "table" && ui.game && ui.game.phase !== "gameover") {
+      layoutTableStage(ui.game);
+      drawFlowOverlay(ui.game);
+    }
   });
   if (ui.game) ui.lastLogId = ui.game.logSeq || 0;
   if (ui.game && ui.game.phase === "settled") updateCareerIfSettled();
