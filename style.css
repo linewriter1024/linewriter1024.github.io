@@ -487,14 +487,8 @@ body[data-chrome="collapsed"] > #chrome-toggle:hover {
   background: var(--offset-background);
 }
 
-body[data-chrome="expanded"] > nav::after {
-  content: "";
-  display: block;
-  clear: both;
-}
-
 @media (max-width: 600px) {
-  #chrome-toggle .chrome-toggle-label {
+  body[data-chrome="collapsed"] > #chrome-toggle .chrome-toggle-label {
     display: none;
   }
 
