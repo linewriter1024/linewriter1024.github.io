@@ -424,6 +424,79 @@ p.meta {
   float: right;
 }
 
+#chrome-toggle[hidden] {
+  display: none;
+}
+
+#chrome-toggle {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 0 0.5em;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--offset-background);
+  color: var(--text-color);
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1.4;
+  box-shadow: none;
+  transform: none;
+  cursor: pointer;
+}
+
+#chrome-toggle:hover,
+#chrome-toggle:active {
+  background: var(--offset-background-2);
+  transform: none;
+}
+
+body[data-chrome="collapsed"] {
+  margin: 0;
+  padding: 0;
+  max-width: none;
+}
+
+body[data-chrome="collapsed"] > nav,
+body[data-chrome="collapsed"] > header,
+body[data-chrome="collapsed"] > hr,
+body[data-chrome="collapsed"] > footer {
+  display: none;
+}
+
+body[data-chrome="collapsed"] > main.post {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+body[data-chrome="collapsed"] > #chrome-toggle {
+  position: fixed;
+  top: 6px;
+  right: 6px;
+  z-index: 900;
+  margin: 0;
+  padding: 3px 8px;
+  background: var(--background-color);
+  font-size: 12px;
+}
+
+body[data-chrome="collapsed"] > #chrome-toggle:hover {
+  background: var(--offset-background);
+}
+
+@media (max-width: 600px) {
+  body[data-chrome="collapsed"] > #chrome-toggle .chrome-toggle-label {
+    display: none;
+  }
+
+  body[data-chrome="collapsed"] > #chrome-toggle {
+    padding: 6px 10px;
+  }
+}
+
 @media (min-width: 800px) {
   #contactlinks {
     float: right;

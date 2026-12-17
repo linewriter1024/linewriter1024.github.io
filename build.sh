@@ -259,6 +259,7 @@ page() {
 	name="$1"
 	title="$2"
 	date="$3"
+	chrome="${PAGE_CHROME:-}"
 
 	echo " $name: $title [$date]"
 
@@ -267,7 +268,7 @@ page() {
 
 	echo "<li class='postlisting'><a href='$name'>$title</a> [$date]</li>" >> "$tmp"/_pages.in.html
 
-	(replacetext "__TITLE__" "$title" | replacetext "__PAGE_DATE__" "$date" | commonreplace .. | replacefile "__PAGE__" "$infile" | python3 toc_builder.py) < templates/page.in.html > "$outfile" &
+	(replacetext "__TITLE__" "$title" | replacetext "__PAGE_DATE__" "$date" | replacetext "__PAGE_CHROME__" "$chrome" | commonreplace .. | replacefile "__PAGE__" "$infile" | python3 toc_builder.py) < templates/page.in.html > "$outfile" &
 
 	PN=$((PN+1))
 }
