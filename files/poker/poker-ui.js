@@ -1332,7 +1332,24 @@
     const dw = dealer.offsetWidth || 15, dh = dealer.offsetHeight || 15;
     const obstacles = [];
     for (const seat of stage.querySelectorAll(".pk-seat")) obstacles.push(seatVisualBox(seat, ox, oy));
-    for (const el of stage.querySelectorAll(".pk-center > *, .pk-bet")) if (isShown(el)) obstacles.push(rectInStage(el, ox, oy));
+    for (const el of stage.querySelectorAll(".pk-center > *")) if (isShown(el)) obstacles.push(rectInStage(el, ox, oy));
+    for (const el of stage.querySelectorAll(".pk-bet")) {
+      if (getComputedStyle(el).display === "none") continue;
+      obstacles.push(rectInStage(el, ox, oy));
+      const left = parseFloat(el.style.left), top = parseFloat(el.style.top);
+      if (Number.isFinite(left) && Number.isFinite(top) && el.offsetWidth && el.offsetHeight) {
+        obstacles.push(boxForPoint((left / 100) * w, (top / 100) * h, el.offsetWidth, el.offsetHeight));
+      }
+    }
+    const placeAt = (x, y) => {
+      const box = boxForPoint(x, y, dw, dh);
+      if (box.l < 1 || box.r > w - 1 || box.t < 1 || box.b > h - 1) return false;
+      if (obstacles.some((o) => boxesOverlap(box, o, 1))) return false;
+      dealer.style.left = pctOf(x, w).toFixed(4) + "%";
+      dealer.style.top = pctOf(y, h).toFixed(4) + "%";
+      dealer.style.margin = "0";
+      return true;
+    };
     const current = rectInStage(dealer, ox, oy);
     const curBox = boxForPoint(current.cx, current.cy, dw, dh);
     const hits = obstacles.some((o) => boxesOverlap(curBox, o, 1));
@@ -1340,22 +1357,33 @@
     if (!forceNearPot && !hits && !out) return;
     const pot = stage.querySelector(".pk-pot-pill");
     const potBox = pot && isShown(pot) ? rectInStage(pot, ox, oy) : null;
-    const candidates = [];
     if (potBox) {
-      candidates.push({ x: potBox.r + 4 + dw / 2, y: potBox.cy });
-      candidates.push({ x: potBox.l - 4 - dw / 2, y: potBox.cy });
-      candidates.push({ x: potBox.r + 4 + dw / 2, y: potBox.cy - potBox.h / 2 - dh / 2 - 2 });
-      candidates.push({ x: potBox.l - 4 - dw / 2, y: potBox.cy - potBox.h / 2 - dh / 2 - 2 });
+      const baseTop = potBox.cy - potBox.h / 2 - dh / 2 - 2;
+      if (placeAt(potBox.r + 4 + dw / 2, potBox.cy)) return;
+      if (placeAt(potBox.l - 4 - dw / 2, potBox.cy)) return;
+      if (placeAt(potBox.r + 4 + dw / 2, baseTop)) return;
+      if (placeAt(potBox.l - 4 - dw / 2, baseTop)) return;
+      const rx0 = potBox.w / 2 + 4 + dw / 2;
+      const ry0 = potBox.h / 2 + 4 + dh / 2;
+      for (let ring = 0; ring < 14; ring++) {
+        const rx = rx0 + ring * 9, ry = ry0 + ring * 9;
+        for (let i = 0; i < 12; i++) {
+          const a = (i * Math.PI) / 6;
+          if (placeAt(potBox.cx + Math.cos(a) * rx, potBox.cy + Math.sin(a) * ry)) return;
+        }
+      }
     }
-    for (const c of candidates) {
-      const box = boxForPoint(c.x, c.y, dw, dh);
-      if (box.l < 1 || box.r > w - 1 || box.t < 1 || box.b > h - 1) continue;
-      if (obstacles.some((o) => boxesOverlap(box, o, 1))) continue;
-      dealer.style.left = pctOf(c.x, w).toFixed(4) + "%";
-      dealer.style.top = pctOf(c.y, h).toFixed(4) + "%";
-      dealer.style.margin = "0";
-      return;
+    let best = null, bestDist = Infinity;
+    const refX = potBox ? potBox.cx : w / 2, refY = potBox ? potBox.cy : h / 2;
+    for (let y = dh / 2 + 2; y <= h - dh / 2 - 2; y += 6) {
+      for (let x = dw / 2 + 2; x <= w - dw / 2 - 2; x += 6) {
+        const box = boxForPoint(x, y, dw, dh);
+        if (obstacles.some((o) => boxesOverlap(box, o, 1))) continue;
+        const dist = Math.hypot(x - refX, y - refY);
+        if (dist < bestDist) { bestDist = dist; best = { x, y }; }
+      }
     }
+    if (best && placeAt(best.x, best.y)) return;
     if (potBox) {
       let x = potBox.r + 4 + dw / 2;
       if (x + dw / 2 > w - 2) x = potBox.l - 4 - dw / 2;
@@ -1406,10 +1434,46 @@
         put(seat, (pos[0] / 100) * w, (pos[1] / 100) * h, idx === 0 ? "human" : "regular");
       });
       if (center) { center.style.left = ""; center.style.top = ""; }
+      const centerBoxes = [];
+      if (center) {
+        for (const sel of [".pk-pot-pill", ".pk-side-pots", ".pk-community", ".pk-street-tag"]) {
+          const el = center.querySelector(sel);
+          if (isShown(el)) centerBoxes.push(rectInStage(el, ox, oy));
+        }
+      }
+      const centerUnion = unionBoxes(centerBoxes);
+      if (centerUnion) {
+        for (const seat of seats) {
+          const c = centers.get(String(seat.dataset.seat));
+          if (!c) continue;
+          let box = seatVisualBox(seat, ox, oy);
+          if (!boxesOverlap(box, centerUnion, 2)) continue;
+          const dir = c.y <= centerUnion.cy ? -1 : 1;
+          const otherBoxes = seats.filter((s) => s !== seat).map((s) => seatVisualBox(s, ox, oy));
+          for (let step = 2; step <= Math.max(24, h * 0.25); step += 2) {
+            const ny = c.y + dir * step;
+            const dy = ny - c.y;
+            const nb = { l: box.l, t: box.t + dy, r: box.r, b: box.b + dy, w: box.w, h: box.h, cx: box.cx, cy: box.cy + dy };
+            if (nb.t < 2 || nb.b > h - 2) break;
+            if (boxesOverlap(nb, centerUnion, 2)) continue;
+            if (otherBoxes.some((o) => boxesOverlap(nb, o, 2))) continue;
+            seat.style.top = pctOf(ny, h).toFixed(4) + "%";
+            c.y = ny;
+            break;
+          }
+        }
+      }
       const dealer = stage.querySelector(".pk-dealer-chip");
       if (dealer) {
-        if (dealer.dataset.posX != null) dealer.style.left = dealer.dataset.posX + "%";
-        if (dealer.dataset.posY != null) dealer.style.top = dealer.dataset.posY + "%";
+        const dc = dealer.dataset.seat != null ? centers.get(String(dealer.dataset.seat)) : null;
+        if (dc) {
+          const [dx, dy] = dealerPos(pctOf(dc.x, w), pctOf(dc.y, h));
+          dealer.style.left = dx.toFixed(2) + "%";
+          dealer.style.top = dy.toFixed(2) + "%";
+        } else if (dealer.dataset.posX != null) {
+          dealer.style.left = dealer.dataset.posX + "%";
+          dealer.style.top = dealer.dataset.posY + "%";
+        }
         dealer.style.margin = "";
       }
       const betPos = placeRegularBets(stage, centers, ox, oy, w, h);
