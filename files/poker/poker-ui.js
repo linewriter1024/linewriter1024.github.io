@@ -38,10 +38,13 @@
   const POKER_WORKSPACE_NAME = "Poker";
   const POKER_DATABASE_NAME = "poker-state";
   const SESSION_KEY = "poker-baas-session-v1";
-  const CREATE_STATE_SQL = "CREATE TABLE IF NOT EXISTS poker_state (id INTEGER PRIMARY KEY CHECK (id = 1), save_json TEXT, career_json TEXT NOT NULL, config_json TEXT NOT NULL, updated_at TEXT NOT NULL)";
-  const LOAD_STATE_SQL = "SELECT save_json, career_json, config_json FROM poker_state WHERE id = 1";
-  const INSERT_STATE_SQL = "INSERT INTO poker_state (id, save_json, career_json, config_json, updated_at) VALUES (1, ?, ?, ?, ?)";
-  const UPDATE_STATE_SQL = "UPDATE poker_state SET save_json = ?, career_json = ?, config_json = ?, updated_at = ? WHERE id = 1";
+  const SYNC_CHANNEL_NAME = "poker-state-sync-v1";
+  const STATE_CONFLICT_TOAST = "This game was updated in another tab or device. Loaded the latest version.";
+  const CREATE_STATE_SQL = "CREATE TABLE IF NOT EXISTS poker_state (id INTEGER PRIMARY KEY CHECK (id = 1), save_json TEXT, career_json TEXT NOT NULL, config_json TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1)";
+  const MIGRATE_REVISION_SQL = "ALTER TABLE poker_state ADD COLUMN revision INTEGER NOT NULL DEFAULT 1";
+  const LOAD_STATE_SQL = "SELECT save_json, career_json, config_json, updated_at, revision FROM poker_state WHERE id = 1";
+  const INSERT_STATE_SQL = "INSERT INTO poker_state (id, save_json, career_json, config_json, updated_at, revision) VALUES (1, ?, ?, ?, ?, 1)";
+  const UPDATE_STATE_SQL = "UPDATE poker_state SET save_json = ?, career_json = ?, config_json = ?, updated_at = ?, revision = ? WHERE id = 1 AND revision = ?";
 
   const TIER_ORDER = ["Strong", "Solid", "Wild", "Weak"];
   const TIER_CLASS = { Strong: "strong", Solid: "solid", Wild: "wild", Weak: "weak" };
@@ -223,6 +226,8 @@
     user: null,
     store: null,
     hasRow: false,
+    revision: 0,
+    updatedAt: null,
     status: "guest",
     error: null,
     errorToastShownFor: null,
@@ -232,6 +237,14 @@
     retryTimer: null,
     retryDelay: 0,
   };
+
+  const TAB_ID = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+    ? crypto.randomUUID()
+    : String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+  let syncChannel = null;
+  try {
+    if (typeof BroadcastChannel !== "undefined") syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+  } catch (e) { syncChannel = null; }
 
   function scrollToApp(smooth) {
     try {
@@ -270,13 +283,65 @@
     storageSet(E.CONFIG_KEY, JSON.stringify(ui.draft));
   }
 
-  function currentStateParams() {
-    return [
-      ui.game ? E.serialize(ui.game) : null,
-      JSON.stringify(ui.career),
-      JSON.stringify(ui.draft),
-      new Date().toISOString(),
-    ];
+  function localStateSnapshot() {
+    return {
+      saveJson: ui.game ? E.serialize(ui.game) : null,
+      careerJson: JSON.stringify(ui.career),
+      configJson: JSON.stringify(ui.draft),
+    };
+  }
+  function deepEqual(a, b) {
+    if (a === b) return true;
+    if (typeof a !== typeof b || a === null || b === null) return false;
+    if (typeof a !== "object") return Number.isNaN(a) && Number.isNaN(b);
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false;
+      return true;
+    }
+    const keysA = Object.keys(a), keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    for (const key of keysA) {
+      if (!Object.prototype.hasOwnProperty.call(b, key) || !deepEqual(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  function parseCareerJson(raw) {
+    if (typeof raw === "string" && raw) {
+      try { const parsed = JSON.parse(raw); if (parsed && typeof parsed === "object") return parsed; } catch (e) {}
+    }
+    return null;
+  }
+  function parseConfigJson(raw) {
+    if (typeof raw === "string" && raw) {
+      try { const parsed = JSON.parse(raw); if (parsed && typeof parsed === "object") return parsed; } catch (e) {}
+    }
+    return null;
+  }
+  function remoteMatchesSnapshot(remote, snapshot) {
+    if (!remote || !remote.hasRow) return false;
+    const localGame = snapshot.saveJson ? E.deserialize(snapshot.saveJson) : null;
+    const localCareer = parseCareerJson(snapshot.careerJson) || freshCareer();
+    const localConfig = E.normalizeConfig(parseConfigJson(snapshot.configJson) || clone(E.DEFAULT_CONFIG));
+    const remoteCareer = remote.career || freshCareer();
+    const remoteConfig = E.normalizeConfig(remote.config || clone(E.DEFAULT_CONFIG));
+    return deepEqual(localGame, remote.game || null)
+      && deepEqual(localCareer, remoteCareer)
+      && deepEqual(localConfig, remoteConfig);
+  }
+  function markRemoteSaved(revision, updatedAt) {
+    auth.hasRow = true;
+    auth.revision = revision;
+    auth.updatedAt = updatedAt;
+    auth.status = "saved";
+    auth.error = null;
+    auth.errorToastShownFor = null;
+    auth.retryDelay = 0;
+  }
+  async function fetchRemoteState(client, store) {
+    const result = await client.query(store.workspaceId, store.databaseId, LOAD_STATE_SQL, []);
+    return parseStateRow(rowsToObjects(result)[0]);
   }
   function refreshAccountModalIfOpen() {
     if (ui.modal === "account") renderModal();
@@ -308,28 +373,73 @@
     refreshAccountModalIfOpen();
     const run = (async () => {
       let ok = false;
+      let wrote = false;
+      let reloaded = false;
       try {
-        try {
-          await auth.client.query(
-            auth.store.workspaceId, auth.store.databaseId,
-            auth.hasRow ? UPDATE_STATE_SQL : INSERT_STATE_SQL,
-            currentStateParams(),
+        for (let attempt = 0; attempt < 2 && !ok && !reloaded; attempt++) {
+          const snapshot = localStateSnapshot();
+          const now = new Date().toISOString();
+          if (!auth.hasRow) {
+            try {
+              await auth.client.query(
+                auth.store.workspaceId, auth.store.databaseId, INSERT_STATE_SQL,
+                [snapshot.saveJson, snapshot.careerJson, snapshot.configJson, now],
+              );
+              if (auth.mode !== "remote") return false;
+              markRemoteSaved(1, now);
+              ok = true;
+              wrote = true;
+              break;
+            } catch (err) {
+              if (!isDuplicateRowError(err)) throw err;
+              const remote = await fetchRemoteState(auth.client, auth.store);
+              if (auth.mode !== "remote") return false;
+              if (!remote) throw err;
+              if (remoteMatchesSnapshot(remote, snapshot)) {
+                markRemoteSaved(remote.revision, remote.updatedAt);
+                ok = true;
+                break;
+              }
+              replaceLocalWithRemote(remote, { toast: STATE_CONFLICT_TOAST });
+              reloaded = true;
+              break;
+            }
+          }
+          const expectedRevision = auth.revision;
+          const nextRevision = expectedRevision + 1;
+          const result = await auth.client.query(
+            auth.store.workspaceId, auth.store.databaseId, UPDATE_STATE_SQL,
+            [snapshot.saveJson, snapshot.careerJson, snapshot.configJson, now, nextRevision, expectedRevision],
           );
-        } catch (err) {
-          if (auth.hasRow || !isDuplicateRowError(err)) throw err;
-          await auth.client.query(auth.store.workspaceId, auth.store.databaseId, UPDATE_STATE_SQL, currentStateParams());
+          if (auth.mode !== "remote") return false;
+          if (Number(result && result.changes) > 0) {
+            markRemoteSaved(nextRevision, now);
+            ok = true;
+            wrote = true;
+            break;
+          }
+          const remote = await fetchRemoteState(auth.client, auth.store);
+          if (auth.mode !== "remote") return false;
+          if (!remote) {
+            auth.hasRow = false;
+            auth.revision = 0;
+            continue;
+          }
+          if (remoteMatchesSnapshot(remote, snapshot)) {
+            markRemoteSaved(remote.revision, remote.updatedAt);
+            ok = true;
+            break;
+          }
+          replaceLocalWithRemote(remote, { toast: STATE_CONFLICT_TOAST });
+          reloaded = true;
+          break;
         }
-        auth.hasRow = true;
-        auth.status = "saved";
-        auth.error = null;
-        auth.errorToastShownFor = null;
-        auth.retryDelay = 0;
-        ok = true;
       } catch (err) {
         if (isUnauthorizedError(err)) {
-          handleSessionExpired();
+          if (auth.mode === "remote") handleSessionExpired();
           return false;
         }
+        if (auth.mode !== "remote") return false;
         auth.error = err;
         auth.status = "error";
         if (isRetryableError(err)) {
@@ -347,8 +457,9 @@
         }
       } finally {
         auth.inFlight = null;
-        refreshAccountModalIfOpen();
+        if (!reloaded) refreshAccountModalIfOpen();
       }
+      if (ok && wrote && auth.mode === "remote") broadcastRemoteSaved();
       if (ok && auth.dirty && auth.mode === "remote") return flushRemoteSave();
       return ok;
     })();
@@ -359,8 +470,17 @@
     if (auth.mode !== "remote" || !auth.client || !auth.store) return;
     if (!auth.dirty && !auth.timer && !auth.inFlight) return;
     if (auth.timer) { clearTimeout(auth.timer); auth.timer = null; }
-    const sql = auth.hasRow ? UPDATE_STATE_SQL : INSERT_STATE_SQL;
-    const params = currentStateParams();
+    const snapshot = localStateSnapshot();
+    const now = new Date().toISOString();
+    let sql, params;
+    if (auth.hasRow) {
+      const expectedRevision = auth.revision;
+      sql = UPDATE_STATE_SQL;
+      params = [snapshot.saveJson, snapshot.careerJson, snapshot.configJson, now, expectedRevision + 1, expectedRevision];
+    } else {
+      sql = INSERT_STATE_SQL;
+      params = [snapshot.saveJson, snapshot.careerJson, snapshot.configJson, now];
+    }
     const url = `${SU_BAAS_BASE}/api/workspaces/${encodeURIComponent(auth.store.workspaceId)}/databases/${encodeURIComponent(auth.store.databaseId)}/query`;
     try {
       const body = JSON.stringify({ sql, params });
@@ -386,12 +506,104 @@
     auth.user = null;
     auth.store = null;
     auth.hasRow = false;
+    auth.revision = 0;
+    auth.updatedAt = null;
     auth.status = "guest";
     auth.error = null;
     auth.errorToastShownFor = null;
     auth.dirty = false;
     auth.inFlight = null;
     auth.retryDelay = 0;
+  }
+  function postSyncMessage(message) {
+    if (!syncChannel) return;
+    try { syncChannel.postMessage(Object.assign({ tabId: TAB_ID }, message)); } catch (e) {}
+  }
+  function broadcastRemoteSaved() {
+    if (auth.mode !== "remote" || !auth.user) return;
+    postSyncMessage({ type: "remote-saved", username: auth.user.username, revision: auth.revision, updatedAt: auth.updatedAt });
+  }
+  let remoteSyncTimer = null;
+  function scheduleRemoteSync(delay) {
+    if (remoteSyncTimer) clearTimeout(remoteSyncTimer);
+    remoteSyncTimer = setTimeout(() => {
+      remoteSyncTimer = null;
+      void syncFromRemote();
+    }, delay == null ? 50 : delay);
+  }
+  function canAutoSyncRemote() {
+    if (auth.mode !== "remote" || !auth.client || !auth.store || ui.booting) return false;
+    if (auth.status === "saving" || auth.inFlight || auth.dirty || auth.timer || auth.retryTimer) return false;
+    if (ui.modal || ui.sideDrawer) return false;
+    const active = document.activeElement;
+    if (active && root.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return false;
+    return true;
+  }
+  async function syncFromRemote() {
+    if (!canAutoSyncRemote()) return false;
+    const client = auth.client;
+    const store = auth.store;
+    try {
+      const remote = await fetchRemoteState(client, store);
+      if (auth.mode !== "remote" || auth.client !== client) return false;
+      if (!remote || remote.revision <= auth.revision) return false;
+      if (!canAutoSyncRemote()) return false;
+      replaceLocalWithRemote(remote, {});
+      return true;
+    } catch (err) {
+      if (auth.mode === "remote" && isUnauthorizedError(err)) handleSessionExpired();
+      return false;
+    }
+  }
+  function handleRemoteSignedOut() {
+    if (auth.mode !== "remote") return;
+    clearStoredSession();
+    resetAuthToGuest();
+    ui.accountError = null;
+    ui.draft = loadDraft();
+    ui.career = loadCareer();
+    ui.game = loadSavedGame();
+    ui.view = ui.game ? "table" : "lobby";
+    resetGameViewTracking();
+    prepareBootedGame();
+    render();
+    toast("Signed out in another tab. Now playing locally.");
+  }
+  function onSyncMessage(message) {
+    if (!message || message.tabId === TAB_ID) return;
+    if (message.type === "signed-out") {
+      if (auth.mode === "remote" && auth.user && message.username === auth.user.username) handleRemoteSignedOut();
+      return;
+    }
+    if (message.type === "remote-saved") {
+      if (auth.mode !== "remote" || !auth.user) return;
+      if (message.username && auth.user.username !== message.username) return;
+      if (Number(message.revision) > auth.revision) {
+        clearFlowTimer();
+        scheduleRemoteSync();
+      }
+    }
+  }
+  let guestSyncTimer = null;
+  function scheduleGuestStorageSync() {
+    if (guestSyncTimer) clearTimeout(guestSyncTimer);
+    guestSyncTimer = setTimeout(() => {
+      guestSyncTimer = null;
+      if (auth.mode !== "guest" || ui.booting || ui.modal || ui.sideDrawer) return;
+      const active = document.activeElement;
+      if (active && root.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
+      const draft = loadDraft();
+      const career = loadCareer();
+      const game = loadSavedGame();
+      if (JSON.stringify([ui.draft, ui.career, ui.game]) === JSON.stringify([draft, career, game])) return;
+      ui.draft = draft;
+      ui.career = career;
+      ui.game = game;
+      ui.view = ui.game ? "table" : "lobby";
+      resetGameViewTracking();
+      prepareBootedGame();
+      render();
+    }, 150);
   }
   function handleSessionExpired() {
     clearStoredSession();
@@ -411,20 +623,40 @@
       return obj;
     });
   }
-  async function ensurePokerStore(client) {
+  function compareIds(a, b) {
+    const left = String(a && a.id != null ? a.id : "");
+    const right = String(b && b.id != null ? b.id : "");
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  async function findPokerStore(client) {
     const app = await client.getApp(POKER_APP_SLUG);
     const workspaces = Array.isArray(app && app.workspaces) ? app.workspaces : [];
-    const owned = workspaces.filter((ws) => ws && ws.id && (!ws.role || ws.role === "owner"));
-    owned.sort((a, b) => Number(b.name === POKER_WORKSPACE_NAME) - Number(a.name === POKER_WORKSPACE_NAME));
+    const owned = workspaces
+      .filter((ws) => ws && ws.id && (!ws.role || ws.role === "owner"))
+      .sort((a, b) => {
+        const aPoker = a.name === POKER_WORKSPACE_NAME ? 0 : 1;
+        const bPoker = b.name === POKER_WORKSPACE_NAME ? 0 : 1;
+        return aPoker !== bPoker ? aPoker - bPoker : compareIds(a, b);
+      });
     let pokerWorkspace = null;
     for (const ws of owned) {
       const detail = await client.getWorkspace(ws.id);
       if (detail && detail.role && detail.role !== "owner") continue;
-      if (!pokerWorkspace && (ws.name === POKER_WORKSPACE_NAME || (detail && detail.name === POKER_WORKSPACE_NAME))) pokerWorkspace = detail;
-      const databases = Array.isArray(detail && detail.databases) ? detail.databases : [];
-      const database = databases.find((db) => db && db.name === POKER_DATABASE_NAME);
-      if (database && database.id) return { workspaceId: detail.id || ws.id, databaseId: database.id };
+      const isPoker = ws.name === POKER_WORKSPACE_NAME || (detail && detail.name === POKER_WORKSPACE_NAME);
+      if (!pokerWorkspace && isPoker) pokerWorkspace = detail;
+      const databases = (Array.isArray(detail && detail.databases) ? detail.databases : [])
+        .filter((db) => db && db.id && db.name === POKER_DATABASE_NAME)
+        .sort(compareIds);
+      if (databases.length) {
+        return { store: { workspaceId: detail.id || ws.id, databaseId: databases[0].id }, pokerWorkspace };
+      }
     }
+    return { store: null, pokerWorkspace };
+  }
+  async function ensurePokerStore(client) {
+    let found = await findPokerStore(client);
+    if (found.store) return found.store;
+    let pokerWorkspace = found.pokerWorkspace;
     if (!pokerWorkspace) {
       const created = await client.createWorkspace(POKER_APP_SLUG, POKER_WORKSPACE_NAME);
       const createdId = created && created.id;
@@ -436,28 +668,61 @@
     const database = await client.createDatabase(workspaceId, POKER_DATABASE_NAME);
     const databaseId = database && (database.id || (database.database && database.database.id));
     if (!databaseId) throw Object.assign(new Error("su_baas did not return the new database id."), { code: "bad_response" });
-    return { workspaceId, databaseId };
+    found = await findPokerStore(client);
+    return found.store || { workspaceId, databaseId };
+  }
+  function parseStateRow(row) {
+    if (!row) return null;
+    const revisionNum = Number(row.revision);
+    return {
+      hasRow: true,
+      career: parseCareerJson(row.career_json),
+      config: parseConfigJson(row.config_json),
+      game: typeof row.save_json === "string" && row.save_json ? E.deserialize(row.save_json) : null,
+      updatedAt: typeof row.updated_at === "string" ? row.updated_at : null,
+      revision: Number.isFinite(revisionNum) && revisionNum > 0 ? revisionNum : 1,
+    };
   }
   async function loadRemoteState(client, store) {
     await client.query(store.workspaceId, store.databaseId, CREATE_STATE_SQL, []);
-    const result = await client.query(store.workspaceId, store.databaseId, LOAD_STATE_SQL, []);
-    const row = rowsToObjects(result)[0];
-    if (!row) return { hasRow: false };
-    let career = null, config = null, game = null;
-    if (typeof row.career_json === "string" && row.career_json) {
-      try { const parsed = JSON.parse(row.career_json); if (parsed && typeof parsed === "object") career = parsed; } catch (e) {}
+    let remote;
+    try {
+      remote = await fetchRemoteState(client, store);
+    } catch (err) {
+      if (!/no such column/i.test(String(err && err.message))) throw err;
+      try {
+        await client.query(store.workspaceId, store.databaseId, MIGRATE_REVISION_SQL, []);
+      } catch (alterErr) {
+        if (!/duplicate column/i.test(String(alterErr && alterErr.message))) throw alterErr;
+      }
+      remote = await fetchRemoteState(client, store);
     }
-    if (typeof row.config_json === "string" && row.config_json) {
-      try { const parsed = JSON.parse(row.config_json); if (parsed && typeof parsed === "object") config = parsed; } catch (e) {}
-    }
-    if (typeof row.save_json === "string" && row.save_json) game = E.deserialize(row.save_json);
-    return { hasRow: true, career, config, game };
+    return remote || { hasRow: false, revision: 0 };
   }
   function applyRemoteState(loaded) {
     ui.career = loaded.career ? Object.assign(freshCareer(), loaded.career) : freshCareer();
     if (!ui.career.byStyle || typeof ui.career.byStyle !== "object") ui.career.byStyle = {};
     ui.draft = E.normalizeConfig(loaded.config || clone(E.DEFAULT_CONFIG));
     ui.game = loaded.game || null;
+  }
+  function replaceLocalWithRemote(remote, opts) {
+    opts = opts || {};
+    if (auth.timer) { clearTimeout(auth.timer); auth.timer = null; }
+    if (auth.retryTimer) { clearTimeout(auth.retryTimer); auth.retryTimer = null; }
+    auth.dirty = false;
+    applyRemoteState(remote);
+    auth.hasRow = true;
+    auth.revision = remote.revision;
+    auth.updatedAt = remote.updatedAt;
+    auth.status = "saved";
+    auth.error = null;
+    auth.errorToastShownFor = null;
+    auth.retryDelay = 0;
+    ui.view = ui.game ? "table" : "lobby";
+    resetGameViewTracking();
+    prepareBootedGame();
+    render();
+    if (opts.toast) toast(opts.toast);
   }
   function resetGameViewTracking() {
     ui.dealtSeen = { hand: null, cards: new Set() };
@@ -516,10 +781,12 @@
     if (auth.mode !== "remote") { ui.modal = null; render(); return; }
     clearFlowTimer();
     const client = auth.client;
+    const username = auth.user && auth.user.username;
     try { await flushRemoteSave(); } catch (e) {}
     if (auth.mode !== "remote") return;
     try { if (client) await client.logout(); } catch (e) {}
     clearStoredSession();
+    postSyncMessage({ type: "signed-out", username });
     resetAuthToGuest();
     ui.accountError = null;
     ui.draft = loadDraft();
@@ -607,6 +874,8 @@
       auth.user = session.user || null;
       auth.store = store;
       auth.hasRow = loaded.hasRow;
+      auth.revision = loaded.hasRow ? loaded.revision : 0;
+      auth.updatedAt = loaded.hasRow ? loaded.updatedAt : null;
       auth.status = "saved";
       ui.accountError = null;
       ui.view = ui.game ? "table" : "lobby";
@@ -3342,8 +3611,31 @@
     }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && auth.mode === "remote" && (auth.dirty || auth.timer)) void flushRemoteSave();
+    if (document.visibilityState === "hidden") {
+      if (auth.mode === "remote" && (auth.dirty || auth.timer)) void flushRemoteSave();
+      return;
+    }
+    if (auth.mode === "remote") scheduleRemoteSync(0);
   });
+  window.addEventListener("focus", () => {
+    if (auth.mode === "remote") scheduleRemoteSync(0);
+  });
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === SESSION_KEY) {
+      if (!ev.newValue && auth.mode === "remote") handleRemoteSignedOut();
+      return;
+    }
+    if (auth.mode !== "guest") return;
+    if (ev.key === E.SAVE_KEY || ev.key === E.CAREER_KEY || ev.key === E.CONFIG_KEY) {
+      clearFlowTimer();
+      scheduleGuestStorageSync();
+    }
+  });
+  if (syncChannel) {
+    syncChannel.addEventListener("message", (ev) => {
+      try { onSyncMessage(ev.data); } catch (e) {}
+    });
+  }
   window.addEventListener("pagehide", flushRemoteSaveOnPageHide);
   window.addEventListener("online", () => {
     if (auth.mode === "remote" && auth.error) void flushRemoteSave();

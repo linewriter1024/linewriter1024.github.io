@@ -487,7 +487,12 @@
           if (collapsed) {
             document.body.appendChild(btn);
           } else if (nav) {
-            nav.appendChild(btn);
+            var themeSelect = document.getElementById("light-selector");
+            if (themeSelect && themeSelect.parentNode === nav) {
+              nav.insertBefore(btn, themeSelect);
+            } else {
+              nav.appendChild(btn);
+            }
           }
         }
         btn.addEventListener("click", function () {
