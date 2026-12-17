@@ -44,10 +44,23 @@
       });
     </script>
   </head>
-  <body>
+  <body data-chrome="__PAGE_CHROME__">
+    <script>
+      (function () {
+        var mode = document.body.getAttribute("data-chrome");
+        if (mode !== "collapsed" && mode !== "expanded") return;
+        try {
+          var saved = localStorage.getItem("page-chrome:" + location.pathname);
+          if (saved === "collapsed" || saved === "expanded") {
+            document.body.setAttribute("data-chrome", saved);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <nav>
       <a href="..">Ben Leskey</a> | <a href=".">Pages</a>
       <script src="../light-selector.js"></script>
+      <button type="button" id="chrome-toggle" class="chrome-toggle" hidden></button>
     </nav>
     <hr />
     <header>
@@ -63,6 +76,55 @@
         __FOOTERICONS__
       </div>
     </footer>
+    <script>
+      (function () {
+        var mode = document.body.getAttribute("data-chrome");
+        if (mode !== "collapsed" && mode !== "expanded") return;
+        var btn = document.getElementById("chrome-toggle");
+        if (!btn) return;
+        var nav = document.querySelector("body > nav");
+        var key = "page-chrome:" + location.pathname;
+        function apply() {
+          var collapsed = document.body.getAttribute("data-chrome") === "collapsed";
+          btn.innerHTML =
+            '<span aria-hidden="true">' +
+            (collapsed ? "\u25B4" : "\u25BE") +
+            '</span><span class="chrome-toggle-label">' +
+            (collapsed ? "Show header" : "Hide header") +
+            "</span>";
+          btn.setAttribute(
+            "aria-label",
+            collapsed ? "Show page header and footer" : "Hide page header and footer"
+          );
+          btn.title = collapsed
+            ? "Show the standard page header and footer"
+            : "Collapse the page header and footer";
+          btn.hidden = false;
+          if (collapsed) {
+            document.body.appendChild(btn);
+          } else if (nav) {
+            nav.appendChild(btn);
+          }
+        }
+        btn.addEventListener("click", function () {
+          var next =
+            document.body.getAttribute("data-chrome") === "collapsed"
+              ? "expanded"
+              : "collapsed";
+          document.body.setAttribute("data-chrome", next);
+          try {
+            localStorage.setItem(key, next);
+          } catch (e) {}
+          apply();
+          window.dispatchEvent(
+            new CustomEvent("pagechromechange", {
+              detail: { collapsed: next === "collapsed" },
+            })
+          );
+        });
+        apply();
+      })();
+    </script>
     <script
       id="diffblog-plugin-script"
       defer

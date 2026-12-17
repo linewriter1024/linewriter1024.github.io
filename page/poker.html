@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="author" content="Ben Leskey">
+    <meta charset="utf-8">
+    <title>Ben Leskey | Poker</title>
+    <link rel="stylesheet" type="text/css" href="../style.css">
+    <link rel="alternate" type="application/rss+xml" title="Ben Leskey's RSS feed" href="feed.xml">
+
+    <!-- Syntax highlighting with highlight.js -->
+    <link rel="stylesheet" href="../deps/highlight.js.css">
+    <link rel="stylesheet" href="../deps/highlight.js.dark.css" media="(prefers-color-scheme: dark)">
+    <script src="../deps/highlight.js.js"></script>
+    <script>
+      hljs.highlightAll();
+    </script>
+
+    <script>
+      window.addEventListener("load", function () {
+        for (const img of document.getElementsByTagName("img")) {
+          // Make img title equal img alt if the title isn't set
+          if (!img.hasAttribute("title")) {
+            img.setAttribute("title", img.getAttribute("alt"));
+          }
+
+          // If the img isn't part of a link, make it link to itself.
+          if (img.parentNode.tagName.toLowerCase() !== "a") {
+            const a = document.createElement("a");
+            a.setAttribute("href", img.getAttribute("src"));
+            img.replaceWith(a);
+            a.appendChild(img);
+          }
+        }
+      });
+    </script>
+  </head>
+  <body data-chrome="collapsed">
+    <script>
+      (function () {
+        var mode = document.body.getAttribute("data-chrome");
+        if (mode !== "collapsed" && mode !== "expanded") return;
+        try {
+          var saved = localStorage.getItem("page-chrome:" + location.pathname);
+          if (saved === "collapsed" || saved === "expanded") {
+            document.body.setAttribute("data-chrome", saved);
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <nav>
+      <a href="..">Ben Leskey</a> | <a href=".">Pages</a>
+      <script src="../light-selector.js"></script>
+      <button type="button" id="chrome-toggle" class="chrome-toggle" hidden></button>
+    </nav>
+    <hr>
+    <header>
+      <h1>Poker</h1>
+      <span class="subtitle">2026-12-16</span>
+    </header>
+    <hr>
+    <main class="post"><link rel="stylesheet" href="../files/poker/poker.css?v=13">
+<div id="poker-app" class="pk-app" aria-label="Poker">
+  <div id="pk-topbar"></div>
+  <div id="pk-view"></div>
+  <div id="pk-modal-root"></div>
+  <div id="pk-toasts" aria-live="polite"></div>
+  <noscript>
+    <p style="padding: 20px">Poker requires JavaScript.</p>
+  </noscript>
+</div>
+<script src="../files/poker/poker-engine.js?v=13"></script>
+<script src="../files/poker/poker-ui.js?v=13"></script></main>
+    <hr>
+    <footer>
+      <div class="footerinfo">
+        <span>Page dated 2026-12-16</span>
+        <div class="footericons">
+	<a class="icon" href="https://gitlab.com/linewriter1024" title="Gitlab @linewriter1024"><img src="https://upload.wikimedia.org/wikipedia/commons/3/35/GitLab_icon.svg" alt="Gitlab account"></a>
+
+	<a class="icon" href="https://github.com/linewriter1024" title="Github @linewriter1024"><img src="https://upload.wikimedia.org/wikipedia/commons/9/91/Octicons-mark-github.svg" alt="Github account"></a>
+
+	<a class="icon" href="https://www.linkedin.com/in/benleskey"><img src="https://upload.wikimedia.org/wikipedia/commons/8/81/LinkedIn_icon.svg" alt="LinkedIn profile"></a>
+
+	<a class="icon" href="../blog/feed.xml" title="RSS feed"><img src="https://upload.wikimedia.org/wikipedia/commons/4/43/Feed-icon.svg" alt="RSS feed"></a>
+
+	<a class="icon" href="https://lichess.org/@/beha" title="Lichess @beha"><img src="https://upload.wikimedia.org/wikipedia/commons/d/da/Lichess_Logo_2019.svg" alt="Lichess"></a>
+</div>
+      </div>
+    </footer>
+    <script>
+      (function () {
+        var mode = document.body.getAttribute("data-chrome");
+        if (mode !== "collapsed" && mode !== "expanded") return;
+        var btn = document.getElementById("chrome-toggle");
+        if (!btn) return;
+        var nav = document.querySelector("body > nav");
+        var key = "page-chrome:" + location.pathname;
+        function apply() {
+          var collapsed = document.body.getAttribute("data-chrome") === "collapsed";
+          btn.innerHTML =
+            '<span aria-hidden="true">' +
+            (collapsed ? "\u25B4" : "\u25BE") +
+            '</span><span class="chrome-toggle-label">' +
+            (collapsed ? "Show header" : "Hide header") +
+            "</span>";
+          btn.setAttribute(
+            "aria-label",
+            collapsed ? "Show page header and footer" : "Hide page header and footer"
+          );
+          btn.title = collapsed
+            ? "Show the standard page header and footer"
+            : "Collapse the page header and footer";
+          btn.hidden = false;
+          if (collapsed) {
+            document.body.appendChild(btn);
+          } else if (nav) {
+            nav.appendChild(btn);
+          }
+        }
+        btn.addEventListener("click", function () {
+          var next =
+            document.body.getAttribute("data-chrome") === "collapsed"
+              ? "expanded"
+              : "collapsed";
+          document.body.setAttribute("data-chrome", next);
+          try {
+            localStorage.setItem(key, next);
+          } catch (e) {}
+          apply();
+          window.dispatchEvent(
+            new CustomEvent("pagechromechange", {
+              detail: { collapsed: next === "collapsed" },
+            })
+          );
+        });
+        apply();
+      })();
+    </script>
+    <script id="diffblog-plugin-script" defer src="https://diff.blog/static/js/diffblog_plugin_v1.js"></script>
+    <script>
+      document
+        .getElementById("diffblog-plugin-script")
+        .addEventListener("load", function () {
+          if (window.location.hostname === "benleskey.com") {
+            DiffBlog("4ueakreaad4synt32tf40kmwalpfu5wwbrqany53viw9hka20x");
+          }
+        });
+    </script>
+  </body>
+</html>
