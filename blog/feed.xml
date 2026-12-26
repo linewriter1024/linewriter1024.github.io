@@ -6,8 +6,8 @@
 		<link>https://benleskey.com/blog</link>
 		<language>en-us</language>
 		<copyright>2026 Ben Leskey</copyright>
-		<lastBuildDate>Sat, 26 Dec 2026 17:19:47 +0000</lastBuildDate>
-		<pubDate>Sat, 26 Dec 2026 17:19:47 +0000</pubDate>
+		<lastBuildDate>Sat, 26 Dec 2026 17:23:46 +0000</lastBuildDate>
+		<pubDate>Sat, 26 Dec 2026 17:23:46 +0000</pubDate>
 		<atom:link href="https://benleskey.com/blog/feed.xml" rel="self" type="application/rss+xml" />
 
 		
@@ -30,7 +30,7 @@
   after loading a page.
 
 &lt;/div&gt;</description>
-	<category>software</category><category>debugging</category><category>discovery</category>
+	<category>software</category><category>debugging</category>
 	<link>https://benleskey.com/blog/kobo_clara_bw_scroll_position</link>
 	<guid isPermaLink="true">https://benleskey.com/blog/kobo_clara_bw_scroll_position</guid>
 	<pubDate>Sat, 26 Dec 2026 12:00:00 +0000</pubDate>
