@@ -1,0 +1,18 @@
+<p>
+  I got a
+  <a href="https://ereader.kobo.com/en-us/products/kobo-clara-bw"
+    >Kobo Clara BW</a
+  >
+  e-reader. It has a basic HTML-only web browser, but when writing an HTML-only
+  app to run on that browser I noticed that scrolling to an anchor tag, whether
+  by clicking on a link or by using the fragment in the URL, jumped to the
+  expected position but then immediately jumped back to the top of the page.
+</p>
+
+<p>
+  The solution for my usecase where I wanted to scroll to the middle of a page
+  after navigating was to have the server render an <pre>autofocus tabindex="-1</pre> button at
+  the destination. While this isn't a general replacement for anchor scrolling,
+  it works around the issue for my usecase and lets me jump to an intended spot
+  after loading a page.
+</p>
