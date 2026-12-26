@@ -6,11 +6,35 @@
 		<link>https://benleskey.com/blog/tags/discovery</link>
 		<language>en-us</language>
 		<copyright>2026 Ben Leskey</copyright>
-		<lastBuildDate>Thu, 17 Dec 2026 22:37:50 +0000</lastBuildDate>
-		<pubDate>Thu, 17 Dec 2026 22:37:50 +0000</pubDate>
+		<lastBuildDate>Sat, 26 Dec 2026 17:19:46 +0000</lastBuildDate>
+		<pubDate>Sat, 26 Dec 2026 17:19:46 +0000</pubDate>
 		<atom:link href="https://benleskey.com/blog/tags/discovery.feed.xml" rel="self" type="application/rss+xml" />
 
 		<item>
+	<title>Broken anchor scrolling workaround in the Kobo Clara BW e-reader browser</title>
+	<description>&lt;div&gt;&lt;p&gt;
+  I got a
+  &lt;a href=&quot;https://ereader.kobo.com/en-us/products/kobo-clara-bw&quot;&gt;Kobo Clara BW&lt;/a&gt;
+  e-reader. It has a basic HTML-only web browser, but when writing an HTML-only
+  app to run on that browser I noticed that scrolling to an anchor tag, whether
+  by clicking on a link or by using the fragment in the URL, jumped to the
+  expected position but then immediately jumped back to the top of the page.
+&lt;/p&gt;
+
+&lt;p&gt;
+  The solution for my usecase where I wanted to scroll to the middle of a page
+  after navigating was to have the server render an &lt;/p&gt;&lt;pre&gt;autofocus tabindex=&quot;-1&lt;/pre&gt; button at
+  the destination. While this isn&#x27;t a general replacement for anchor scrolling,
+  it works around the issue for my usecase and lets me jump to an intended spot
+  after loading a page.
+
+&lt;/div&gt;</description>
+	<category>software</category><category>debugging</category><category>discovery</category>
+	<link>https://benleskey.com/blog/kobo_clara_bw_scroll_position</link>
+	<guid isPermaLink="true">https://benleskey.com/blog/kobo_clara_bw_scroll_position</guid>
+	<pubDate>Sat, 26 Dec 2026 12:00:00 +0000</pubDate>
+</item>
+<item>
 	<title>Reading list update #4</title>
 	<description>&lt;div&gt;&lt;p&gt;Scifi, fantasy, and Susan Howatch&lt;/p&gt;
 See &lt;a href=&quot;https://benleskey.com/page/reading_list#2026-11-29&quot;&gt;reading_list#2026-11-29&lt;/a&gt;
